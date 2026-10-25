@@ -55,6 +55,7 @@ final class ScreenRegionSelectionCoordinator: NSObject, NSWindowDelegate {
 
     private var continuation: CheckedContinuation<ScreenRegionSelection, Error>?
     private var selectionWindows = [ScreenRegionSelectionWindow]()
+    private let cursorController = ScreenRegionSelectionCursorController()
 
     private override init() {
         super.init()
@@ -94,7 +95,9 @@ final class ScreenRegionSelectionCoordinator: NSObject, NSWindowDelegate {
         self.continuation = continuation
         NSApp.activate(ignoringOtherApps: true)
 
-        let mouseScreen = Self.screenUnderMouse()
+        let mouseDisplayID = Self.screenUnderMouse().flatMap(Self.displayID(for:))
+        var selectionViews = [ScreenRegionSelectionView]()
+        var displayIDs = [CGDirectDisplayID?]()
         for screen in screens {
             let overlayView = ScreenRegionSelectionView(frame: NSRect(
                 origin: .zero,
@@ -142,14 +145,29 @@ final class ScreenRegionSelectionCoordinator: NSObject, NSWindowDelegate {
                 self?.finish(with: .failure(ScreenRegionSelectionError.cancelled))
             }
             selectionWindows.append(window)
-
-            if screen === mouseScreen {
-                window.makeKeyAndOrderFront(nil)
-                window.makeFirstResponder(overlayView)
-            } else {
-                window.orderFrontRegardless()
-            }
+            selectionViews.append(overlayView)
+            displayIDs.append(Self.displayID(for: screen))
         }
+
+        guard let preferredIndex = ScreenRegionSelectionDisplayMatcher.preferredIndex(
+            displayIDs: displayIDs,
+            mouseDisplayID: mouseDisplayID
+        ) else {
+            finish(with: .failure(ScreenRegionSelectionError.displayUnavailable))
+            return
+        }
+
+        // Present the non-pointer displays first, then make the display under
+        // the pointer key. Comparing display IDs avoids relying on NSScreen
+        // object identity, which is not stable when the screen list refreshes.
+        for index in selectionWindows.indices where index != preferredIndex {
+            selectionWindows[index].orderFrontRegardless()
+        }
+        let preferredWindow = selectionWindows[preferredIndex]
+        let preferredView = selectionViews[preferredIndex]
+        preferredWindow.makeKeyAndOrderFront(nil)
+        preferredWindow.makeFirstResponder(preferredView)
+        cursorController.activate(in: preferredWindow, view: preferredView)
     }
 
     private func completeSelection(
@@ -194,6 +212,7 @@ final class ScreenRegionSelectionCoordinator: NSObject, NSWindowDelegate {
             window.close()
         }
         selectionWindows.removeAll()
+        cursorController.deactivate()
 
         continuation.resume(with: result)
     }
@@ -218,6 +237,105 @@ final class ScreenRegionSelectionCoordinator: NSObject, NSWindowDelegate {
         return CGDirectDisplayID(screenNumber.uint32Value)
     }
 
+}
+
+enum ScreenRegionSelectionDisplayMatcher {
+    static func preferredIndex(
+        displayIDs: [CGDirectDisplayID?],
+        mouseDisplayID: CGDirectDisplayID?
+    ) -> Int? {
+        guard !displayIDs.isEmpty else { return nil }
+        guard let mouseDisplayID else { return displayIDs.indices.first }
+        return displayIDs.firstIndex(where: { $0 == mouseDisplayID })
+            ?? displayIDs.indices.first
+    }
+}
+
+/// Owns the cursor change for one region-selection presentation.
+///
+/// Cursor rectangles are normally rebuilt after pointer or key-window events.
+/// A full-screen overlay can appear underneath a stationary pointer, however,
+/// leaving the previous app's arrow or I-beam visible. Set the crosshair
+/// immediately, refresh the cursor rectangles again on the next run-loop turn,
+/// and restore the cursor that was active before selection on every exit path.
+@MainActor
+final class ScreenRegionSelectionCursorController {
+    private let driver: any ScreenRegionSelectionCursorDriving
+    private var cursorToRestore: NSCursor?
+    private var generation: UInt = 0
+    private(set) var isActive = false
+
+    init() {
+        driver = AppKitScreenRegionSelectionCursorDriver()
+    }
+
+    init(driver: any ScreenRegionSelectionCursorDriving) {
+        self.driver = driver
+    }
+
+    func activate(in window: NSWindow, view: NSView) {
+        if !isActive {
+            cursorToRestore = driver.currentCursor
+            isActive = true
+        }
+
+        generation &+= 1
+        let activationGeneration = generation
+        refreshCursor(in: window, view: view)
+
+        DispatchQueue.main.async { [weak self, weak window, weak view] in
+            guard let self,
+                  let window,
+                  let view,
+                  self.isActive,
+                  self.generation == activationGeneration,
+                  window.isVisible else {
+                return
+            }
+            self.refreshCursor(in: window, view: view)
+        }
+    }
+
+    func deactivate() {
+        guard isActive else { return }
+        isActive = false
+        generation &+= 1
+
+        let cursor = cursorToRestore ?? .arrow
+        cursorToRestore = nil
+        driver.set(cursor)
+    }
+
+    private func refreshCursor(in window: NSWindow, view: NSView) {
+        driver.invalidateCursorRects(in: window, for: view)
+        driver.setCrosshair()
+    }
+}
+
+@MainActor
+protocol ScreenRegionSelectionCursorDriving: AnyObject {
+    var currentCursor: NSCursor { get }
+
+    func invalidateCursorRects(in window: NSWindow, for view: NSView)
+    func setCrosshair()
+    func set(_ cursor: NSCursor)
+}
+
+@MainActor
+final class AppKitScreenRegionSelectionCursorDriver: ScreenRegionSelectionCursorDriving {
+    var currentCursor: NSCursor { NSCursor.current }
+
+    func invalidateCursorRects(in window: NSWindow, for view: NSView) {
+        window.invalidateCursorRects(for: view)
+    }
+
+    func setCrosshair() {
+        NSCursor.crosshair.set()
+    }
+
+    func set(_ cursor: NSCursor) {
+        cursor.set()
+    }
 }
 
 @MainActor
@@ -297,6 +415,10 @@ private final class ScreenRegionSelectionView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .crosshair)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        NSCursor.crosshair.set()
     }
 
     override func draw(_ dirtyRect: NSRect) {
