@@ -158,7 +158,7 @@ final class ScreenshotEditorViewModel: ObservableObject {
         self.onSharePNG = onSharePNG
         self.onPinImage = onPinImage
         self.pasteboardWriter = pasteboardWriter ?? ScreenshotPasteboardWriter()
-        self.textRecognizer = textRecognizer ?? VisionScreenshotTextRecognizer()
+        self.textRecognizer = textRecognizer ?? VisionScreenshotTextRecognizer.shared
         self.textPasteboardWriter = textPasteboardWriter ?? ScreenshotTextPasteboardWriter()
         self.textRecognitionImage = renderer.originalImage
         self.previewImage = renderer.originalImage

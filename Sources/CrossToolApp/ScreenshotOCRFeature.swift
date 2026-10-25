@@ -1,6 +1,8 @@
 import AppKit
+@preconcurrency import CoreML
 import CoreGraphics
 import Foundation
+import OSLog
 @preconcurrency import Vision
 
 enum ScreenshotTextRecognitionState: Equatable, Sendable {
@@ -15,9 +17,14 @@ protocol ScreenshotTextRecognizing: Sendable {
     func recognizeText(in image: CGImage) async throws -> String
 }
 
-enum ScreenshotTextRecognitionError: LocalizedError {
+enum ScreenshotTextRecognitionError: LocalizedError, Sendable {
     case imageCropFailed
     case imageTooSmall
+    case cpuFallbackUnavailable
+    case attemptsFailed(
+        primary: ScreenshotOCRErrorSnapshot,
+        fallback: ScreenshotOCRErrorSnapshot
+    )
 
     var errorDescription: String? {
         switch self {
@@ -25,7 +32,51 @@ enum ScreenshotTextRecognitionError: LocalizedError {
             return "无法读取截图中的文字区域"
         case .imageTooSmall:
             return "截图区域太小，无法识别文字"
+        case .cpuFallbackUnavailable:
+            return "这台 Mac 暂时无法启用文字识别备用模式"
+        case .attemptsFailed(let primary, let fallback):
+            return "Mac 本地文字识别暂时不可用（主路径：\(primary.shortDescription)；备用路径：\(fallback.shortDescription)）。可以重新识别，或退出并重新打开一爪后再试。"
         }
+    }
+}
+
+struct ScreenshotOCRErrorSnapshot: Equatable, Sendable {
+    struct Entry: Equatable, Sendable {
+        let domain: String
+        let code: Int
+        let message: String
+    }
+
+    let entries: [Entry]
+
+    init(error: any Error) {
+        var entries: [Entry] = []
+        var current: NSError? = error as NSError
+        var visited = Set<ObjectIdentifier>()
+
+        while let error = current, entries.count < 6 {
+            let identifier = ObjectIdentifier(error)
+            guard visited.insert(identifier).inserted else { break }
+            entries.append(Entry(
+                domain: error.domain,
+                code: error.code,
+                message: error.localizedDescription
+            ))
+            current = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+
+        self.entries = entries
+    }
+
+    var shortDescription: String {
+        guard let first = entries.first else { return "未知错误" }
+        return "\(first.domain) \(first.code)"
+    }
+
+    var logDescription: String {
+        entries
+            .map { "\($0.domain) \($0.code): \($0.message)" }
+            .joined(separator: " <- ")
     }
 }
 
@@ -222,13 +273,180 @@ final class ScreenshotOCRRequestCancellationBox: @unchecked Sendable {
     }
 }
 
-/// Runs Apple's Vision OCR locally. The actor keeps expensive Vision work off
-/// the main actor and serializes requests so multiple large screenshots cannot
-/// compete for memory.
+enum ScreenshotOCRAttemptMode: String, Equatable, Sendable {
+    case automatic
+    case cpuFallback
+}
+
+protocol ScreenshotOCRAttemptRunning: Sendable {
+    func recognizeText(
+        in image: CGImage,
+        mode: ScreenshotOCRAttemptMode
+    ) async throws -> String
+}
+
+/// Serializes Vision work across every recognizer instance in the process.
+/// Vision's text-recognition engine can become unusable after overlapping
+/// requests, so the default recognizer shares this coordinator app-wide.
+final class ScreenshotOCRExecutionCoordinator: @unchecked Sendable {
+    static let shared = ScreenshotOCRExecutionCoordinator()
+
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, Error>
+    }
+
+    private let lock = NSLock()
+    private var isExecuting = false
+    private var waiters: [Waiter] = []
+
+    func acquire() async throws {
+        try Task.checkCancellation()
+        let waiterID = UUID()
+
+        try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation {
+                (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                if Task.isCancelled {
+                    lock.unlock()
+                    continuation.resume(throwing: CancellationError())
+                } else if isExecuting {
+                    waiters.append(Waiter(id: waiterID, continuation: continuation))
+                    lock.unlock()
+                } else {
+                    isExecuting = true
+                    lock.unlock()
+                    continuation.resume()
+                }
+            }
+        }, onCancel: {
+            cancelWaiter(id: waiterID)
+        })
+    }
+
+    func release() {
+        lock.lock()
+        let next = waiters.isEmpty ? nil : waiters.removeFirst()
+        if next == nil {
+            isExecuting = false
+        }
+        lock.unlock()
+        next?.continuation.resume()
+    }
+
+    /// Exposes only the queue depth, without retaining or revealing any image
+    /// data. This is primarily used to make cancellation behavior observable
+    /// in deterministic tests.
+    func pendingRequestCount() -> Int {
+        lock.lock()
+        let count = waiters.count
+        lock.unlock()
+        return count
+    }
+
+    private func cancelWaiter(id: UUID) {
+        lock.lock()
+        guard let index = waiters.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return
+        }
+        let waiter = waiters.remove(at: index)
+        lock.unlock()
+        waiter.continuation.resume(throwing: CancellationError())
+    }
+}
+
+/// Runs Apple's Vision OCR locally. If the system's automatic compute path
+/// fails, a fresh request is retried on the CPU while keeping accurate Chinese
+/// recognition. A successful fallback remains sticky until the app restarts,
+/// avoiding repeated calls into a poisoned E5RT/ANE context.
 actor VisionScreenshotTextRecognizer: ScreenshotTextRecognizing {
-    private static let preferredLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+    static let shared = VisionScreenshotTextRecognizer()
+
+    private static let logger = Logger(
+        subsystem: "com.cross.crosstool",
+        category: "screenshot-ocr"
+    )
+
+    private let runner: any ScreenshotOCRAttemptRunning
+    private let coordinator: ScreenshotOCRExecutionCoordinator
+    private var usesCPUFallback = false
+
+    init(
+        runner: any ScreenshotOCRAttemptRunning = VisionScreenshotOCRAttemptRunner(),
+        coordinator: ScreenshotOCRExecutionCoordinator = .shared
+    ) {
+        self.runner = runner
+        self.coordinator = coordinator
+    }
 
     func recognizeText(in image: CGImage) async throws -> String {
+        try Task.checkCancellation()
+        guard image.width > 2, image.height > 2 else {
+            throw ScreenshotTextRecognitionError.imageTooSmall
+        }
+
+        try await coordinator.acquire()
+        defer { coordinator.release() }
+        try Task.checkCancellation()
+
+        if usesCPUFallback {
+            return try await runner.recognizeText(in: image, mode: .cpuFallback)
+        }
+
+        do {
+            return try await runner.recognizeText(in: image, mode: .automatic)
+        } catch {
+            try Task.checkCancellation()
+            guard Self.shouldAttemptCPUFallback(after: error) else { throw error }
+
+            let primaryFailure = ScreenshotOCRErrorSnapshot(error: error)
+            Self.logger.error(
+                "Automatic OCR failed for \(image.width, privacy: .public)x\(image.height, privacy: .public): \(primaryFailure.shortDescription, privacy: .public), details: \(primaryFailure.logDescription, privacy: .private). Retrying on CPU."
+            )
+
+            do {
+                let text = try await runner.recognizeText(in: image, mode: .cpuFallback)
+                usesCPUFallback = true
+                Self.logger.notice(
+                    "CPU OCR fallback succeeded; keeping CPU mode for this app session."
+                )
+                return text
+            } catch {
+                try Task.checkCancellation()
+                let fallbackFailure = ScreenshotOCRErrorSnapshot(error: error)
+                Self.logger.error(
+                    "CPU OCR fallback also failed: \(fallbackFailure.shortDescription, privacy: .public), details: \(fallbackFailure.logDescription, privacy: .private)"
+                )
+                throw ScreenshotTextRecognitionError.attemptsFailed(
+                    primary: primaryFailure,
+                    fallback: fallbackFailure
+                )
+            }
+        }
+    }
+
+    private static func shouldAttemptCPUFallback(after error: any Error) -> Bool {
+        if error is CancellationError { return false }
+        guard let recognitionError = error as? ScreenshotTextRecognitionError else {
+            return true
+        }
+        switch recognitionError {
+        case .imageCropFailed, .imageTooSmall, .cpuFallbackUnavailable,
+             .attemptsFailed:
+            return false
+        }
+    }
+}
+
+struct VisionScreenshotOCRAttemptRunner: ScreenshotOCRAttemptRunning {
+    private static let preferredLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+
+    func recognizeText(
+        in image: CGImage,
+        mode: ScreenshotOCRAttemptMode
+    ) async throws -> String {
         try Task.checkCancellation()
         guard image.width > 2, image.height > 2 else {
             throw ScreenshotTextRecognitionError.imageTooSmall
@@ -256,7 +474,8 @@ actor VisionScreenshotTextRecognizer: ScreenshotTextRecognizing {
                 in: tileImage,
                 plan: plan,
                 tileIndex: tileIndex,
-                fullImageWidth: image.width
+                fullImageWidth: image.width,
+                mode: mode
             ))
         }
 
@@ -268,7 +487,8 @@ actor VisionScreenshotTextRecognizer: ScreenshotTextRecognizing {
         in image: CGImage,
         plan: ScreenshotOCRTilePlan,
         tileIndex: Int,
-        fullImageWidth: Int
+        fullImageWidth: Int,
+        mode: ScreenshotOCRAttemptMode
     ) async throws -> [ScreenshotOCRFragment] {
         let request = VNRecognizeTextRequest()
         // OnePaw supports macOS 14. Vision revision 3 is the newest revision
@@ -277,7 +497,23 @@ actor VisionScreenshotTextRecognizer: ScreenshotTextRecognizing {
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = false
-        request.preferBackgroundProcessing = true
+        request.preferBackgroundProcessing = mode == .automatic
+
+        if mode == .cpuFallback {
+            let devicesByStage = try request.supportedComputeStageDevices
+            guard !devicesByStage.isEmpty else {
+                throw ScreenshotTextRecognitionError.cpuFallbackUnavailable
+            }
+            for (stage, devices) in devicesByStage {
+                guard let cpu = devices.first(where: { device in
+                    if case .cpu = device { return true }
+                    return false
+                }) else {
+                    throw ScreenshotTextRecognitionError.cpuFallbackUnavailable
+                }
+                request.setComputeDevice(cpu, for: stage)
+            }
+        }
 
         let supportedLanguages = try request.supportedRecognitionLanguages()
         let languages = Self.preferredLanguages.filter(supportedLanguages.contains)

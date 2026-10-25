@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 @testable import CrossToolApp
 import Testing
 
@@ -93,6 +94,201 @@ struct ScreenshotOCRFeatureTests {
         #expect(lateRequest.cancelCount == 1)
     }
 
+    @Test("Automatic failure falls back to CPU and keeps CPU mode sticky")
+    func automaticFailureFallsBackAndStaysOnCPU() async throws {
+        let image = try existingChineseFixtureImage()
+        let runner = ScriptedOCRAttemptRunner(outcomes: [
+            .failure(domain: "com.apple.e5rt", code: 13, message: "compute path unavailable"),
+            .text("CPU 识别成功"),
+            .text("继续使用 CPU")
+        ])
+        let recognizer = VisionScreenshotTextRecognizer(
+            runner: runner,
+            coordinator: ScreenshotOCRExecutionCoordinator()
+        )
+
+        let first = try await recognizer.recognizeText(in: image)
+        let second = try await recognizer.recognizeText(in: image)
+
+        #expect(first == "CPU 识别成功")
+        #expect(second == "继续使用 CPU")
+        #expect(await runner.recordedModes() == [
+            ScreenshotOCRAttemptMode.automatic,
+            .cpuFallback,
+            .cpuFallback
+        ])
+    }
+
+    @Test("Cancellation never starts the CPU fallback")
+    func cancellationDoesNotFallback() async throws {
+        let image = try existingChineseFixtureImage()
+        let runner = ScriptedOCRAttemptRunner(outcomes: [
+            .cancellation,
+            .text("不应该执行")
+        ])
+        let recognizer = VisionScreenshotTextRecognizer(
+            runner: runner,
+            coordinator: ScreenshotOCRExecutionCoordinator()
+        )
+
+        await #expect(throws: CancellationError.self) {
+            try await recognizer.recognizeText(in: image)
+        }
+        #expect(await runner.recordedModes() == [.automatic])
+    }
+
+    @Test("Both attempt failures retain their error snapshots")
+    func bothAttemptFailuresRetainDiagnostics() async throws {
+        let image = try existingChineseFixtureImage()
+        let runner = ScriptedOCRAttemptRunner(outcomes: [
+            .failure(domain: "Vision.Primary", code: 13, message: "automatic failed"),
+            .failure(domain: "Vision.CPU", code: 27, message: "fallback failed")
+        ])
+        let recognizer = VisionScreenshotTextRecognizer(
+            runner: runner,
+            coordinator: ScreenshotOCRExecutionCoordinator()
+        )
+
+        do {
+            _ = try await recognizer.recognizeText(in: image)
+            Issue.record("Expected both OCR attempts to fail")
+        } catch let error as ScreenshotTextRecognitionError {
+            guard case .attemptsFailed(let primary, let fallback) = error else {
+                Issue.record("Expected attemptsFailed, got \(error)")
+                return
+            }
+            let primaryEntry = try #require(primary.entries.first)
+            let fallbackEntry = try #require(fallback.entries.first)
+            #expect(primaryEntry.domain == "Vision.Primary")
+            #expect(primaryEntry.code == 13)
+            #expect(primaryEntry.message == "automatic failed")
+            #expect(fallbackEntry.domain == "Vision.CPU")
+            #expect(fallbackEntry.code == 27)
+            #expect(fallbackEntry.message == "fallback failed")
+        } catch {
+            Issue.record("Expected ScreenshotTextRecognitionError, got \(error)")
+        }
+
+        #expect(await runner.recordedModes() == [.automatic, .cpuFallback])
+    }
+
+    @Test("Coordinator serializes work across separate recognizers")
+    func coordinatorSerializesAcrossRecognizerInstances() async throws {
+        let image = try existingChineseFixtureImage()
+        let runner = BlockingOCRAttemptRunner()
+        let coordinator = ScreenshotOCRExecutionCoordinator()
+        let firstRecognizer = VisionScreenshotTextRecognizer(
+            runner: runner,
+            coordinator: coordinator
+        )
+        let secondRecognizer = VisionScreenshotTextRecognizer(
+            runner: runner,
+            coordinator: coordinator
+        )
+
+        let firstTask = Task {
+            try await firstRecognizer.recognizeText(in: image)
+        }
+        var secondTask: Task<String, Error>?
+
+        do {
+            try #require(await waitUntil {
+                await runner.startedCount() == 1
+            })
+
+            let launchedSecondTask = Task {
+                try await secondRecognizer.recognizeText(in: image)
+            }
+            secondTask = launchedSecondTask
+            try #require(await waitUntil {
+                coordinator.pendingRequestCount() == 1
+            })
+
+            #expect(await runner.startedCount() == 1)
+            #expect(await runner.maximumConcurrentCount() == 1)
+
+            await runner.complete(call: 0, with: "first")
+            try #require(await waitUntil {
+                await runner.startedCount() == 2
+            })
+            await runner.complete(call: 1, with: "second")
+
+            #expect(try await taskValue(firstTask, named: "first OCR") == "first")
+            #expect(try await taskValue(launchedSecondTask, named: "second OCR") == "second")
+            #expect(await runner.maximumConcurrentCount() == 1)
+        } catch {
+            await cancelAndDrain(
+                tasks: [firstTask] + (secondTask.map { [$0] } ?? []),
+                runner: runner
+            )
+            throw error
+        }
+    }
+
+    @Test("Cancelling queued OCR removes it immediately without entering the runner")
+    func queuedCancellationIsImmediate() async throws {
+        let image = try existingChineseFixtureImage()
+        let runner = BlockingOCRAttemptRunner()
+        let coordinator = ScreenshotOCRExecutionCoordinator()
+        let firstRecognizer = VisionScreenshotTextRecognizer(
+            runner: runner,
+            coordinator: coordinator
+        )
+        let queuedRecognizer = VisionScreenshotTextRecognizer(
+            runner: runner,
+            coordinator: coordinator
+        )
+
+        let firstTask = Task {
+            try await firstRecognizer.recognizeText(in: image)
+        }
+        var queuedTask: Task<String, Error>?
+
+        do {
+            try #require(await waitUntil { await runner.startedCount() == 1 })
+
+            let launchedQueuedTask = Task {
+                try await queuedRecognizer.recognizeText(in: image)
+            }
+            queuedTask = launchedQueuedTask
+            try #require(await waitUntil {
+                coordinator.pendingRequestCount() == 1
+            })
+
+            launchedQueuedTask.cancel()
+
+            // The first OCR call is still blocked. Cancellation therefore can
+            // only finish here if the queued continuation is removed/resumed.
+            await #expect(throws: CancellationError.self) {
+                try await taskValue(launchedQueuedTask, named: "queued OCR cancellation")
+            }
+            #expect(coordinator.pendingRequestCount() == 0)
+            #expect(await runner.startedCount() == 1)
+
+            await runner.complete(call: 0, with: "first")
+            #expect(try await taskValue(firstTask, named: "first OCR") == "first")
+            #expect(await runner.startedCount() == 1)
+            #expect(await runner.maximumConcurrentCount() == 1)
+        } catch {
+            await cancelAndDrain(
+                tasks: [firstTask] + (queuedTask.map { [$0] } ?? []),
+                runner: runner
+            )
+            throw error
+        }
+    }
+
+    @Test("Existing Chinese screenshot is recognized with the CPU fallback")
+    func existingChineseFixtureCPURecognitionSmoke() async throws {
+        let image = try existingChineseFixtureImage()
+        let text = try await VisionScreenshotOCRAttemptRunner().recognizeText(
+            in: image,
+            mode: .cpuFallback
+        )
+
+        #expect(text.contains("截图"))
+    }
+
     private func fragment(
         text: String,
         tileIndex: Int,
@@ -113,6 +309,180 @@ struct ScreenshotOCRFeatureTests {
             confidence: confidence,
             edgeDistance: edgeDistance
         )
+    }
+
+    private func existingChineseFixtureImage() throws -> CGImage {
+        let repositoryRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let fixtureURL = repositoryRoot
+            .appendingPathComponent("docs/assets/macos-capture.jpg")
+        let source = try #require(CGImageSourceCreateWithURL(fixtureURL as CFURL, nil))
+        return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+
+    private func waitUntil(
+        timeout: Duration = .seconds(2),
+        pollInterval: Duration = .milliseconds(5),
+        _ condition: () async -> Bool
+    ) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+
+        repeat {
+            if await condition() { return true }
+            guard !Task.isCancelled, clock.now < deadline else { return false }
+            try? await clock.sleep(for: pollInterval)
+        } while clock.now < deadline
+
+        return await condition()
+    }
+
+    private func taskValue<T: Sendable>(
+        _ task: Task<T, Error>,
+        named name: String,
+        timeout: Duration = .seconds(2)
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await task.value
+            }
+            group.addTask {
+                try await ContinuousClock().sleep(for: timeout)
+                task.cancel()
+                throw OCRAsyncTestError.timedOut(name)
+            }
+
+            defer { group.cancelAll() }
+            return try await #require(group.next())
+        }
+    }
+
+    private func cancelAndDrain(
+        tasks: [Task<String, Error>],
+        runner: BlockingOCRAttemptRunner
+    ) async {
+        tasks.forEach { $0.cancel() }
+        await runner.cancelAll()
+        for task in tasks {
+            _ = try? await taskValue(
+                task,
+                named: "OCR test cleanup",
+                timeout: .seconds(1)
+            )
+        }
+    }
+}
+
+private enum OCRAsyncTestError: Error {
+    case timedOut(String)
+}
+
+private actor ScriptedOCRAttemptRunner: ScreenshotOCRAttemptRunning {
+    enum Outcome: Sendable {
+        case text(String)
+        case failure(domain: String, code: Int, message: String)
+        case cancellation
+    }
+
+    private var outcomes: [Outcome]
+    private var modes: [ScreenshotOCRAttemptMode] = []
+
+    init(outcomes: [Outcome]) {
+        self.outcomes = outcomes
+    }
+
+    func recognizeText(
+        in image: CGImage,
+        mode: ScreenshotOCRAttemptMode
+    ) async throws -> String {
+        modes.append(mode)
+        let outcome = outcomes.isEmpty ? .text("") : outcomes.removeFirst()
+        switch outcome {
+        case .text(let text):
+            return text
+        case .failure(let domain, let code, let message):
+            throw NSError(
+                domain: domain,
+                code: code,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
+        case .cancellation:
+            throw CancellationError()
+        }
+    }
+
+    func recordedModes() -> [ScreenshotOCRAttemptMode] {
+        modes
+    }
+}
+
+private actor BlockingOCRAttemptRunner: ScreenshotOCRAttemptRunning {
+    private var callCount = 0
+    private var concurrentCount = 0
+    private var maximumConcurrent = 0
+    private var continuations: [Int: CheckedContinuation<String, Error>] = [:]
+    private var cancelledCalls: Set<Int> = []
+    private var activeCalls: Set<Int> = []
+
+    func recognizeText(
+        in image: CGImage,
+        mode: ScreenshotOCRAttemptMode
+    ) async throws -> String {
+        let call = callCount
+        callCount += 1
+        concurrentCount += 1
+        maximumConcurrent = max(maximumConcurrent, concurrentCount)
+        activeCalls.insert(call)
+        defer {
+            concurrentCount -= 1
+            activeCalls.remove(call)
+            cancelledCalls.remove(call)
+        }
+
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled || cancelledCalls.remove(call) != nil {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    continuations[call] = continuation
+                }
+            }
+        }, onCancel: {
+            Task { await self.cancel(call: call) }
+        })
+    }
+
+    func startedCount() -> Int {
+        callCount
+    }
+
+    func maximumConcurrentCount() -> Int {
+        maximumConcurrent
+    }
+
+    func complete(call: Int, with text: String) {
+        cancelledCalls.remove(call)
+        continuations.removeValue(forKey: call)?.resume(returning: text)
+    }
+
+    func cancelAll() {
+        let pending = Array(continuations.values)
+        continuations.removeAll()
+        cancelledCalls.formUnion(activeCalls)
+        for continuation in pending {
+            continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    private func cancel(call: Int) {
+        guard activeCalls.contains(call) else { return }
+        guard let continuation = continuations.removeValue(forKey: call) else {
+            cancelledCalls.insert(call)
+            return
+        }
+        continuation.resume(throwing: CancellationError())
     }
 }
 
