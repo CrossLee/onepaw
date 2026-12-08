@@ -14,6 +14,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case sharing
     case inbox
     case history
+    case macSettings
     case settings
 
     var id: String { rawValue }
@@ -30,6 +31,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .sharing: return "课堂共享区"
         case .inbox: return "学生上传"
         case .history: return "历史记录"
+        case .macSettings: return "Mac 设置"
         case .settings: return "设置"
         }
     }
@@ -46,9 +48,12 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .sharing: return "point.3.connected.trianglepath.dotted"
         case .inbox: return "tray.and.arrow.down"
         case .history: return "clock.arrow.circlepath"
+        case .macSettings: return "laptopcomputer"
         case .settings: return "gearshape"
         }
     }
+
+    static let settingsDestinations: [Self] = [.macSettings, .settings]
 }
 
 struct MainWindowView: View {
@@ -58,7 +63,9 @@ struct MainWindowView: View {
         NavigationSplitView {
             List(selection: $model.selectedDestination) {
                 Section {
-                    ForEach(SidebarDestination.allCases.filter { $0 != .settings }) { destination in
+                    ForEach(SidebarDestination.allCases.filter {
+                        !SidebarDestination.settingsDestinations.contains($0)
+                    }) { destination in
                         Label(destination.title, systemImage: destination.systemImage)
                             .tag(destination)
                             .padding(.vertical, 7)
@@ -66,9 +73,11 @@ struct MainWindowView: View {
                 }
 
                 Section {
-                    Label(SidebarDestination.settings.title, systemImage: SidebarDestination.settings.systemImage)
-                        .tag(SidebarDestination.settings)
-                        .padding(.vertical, 7)
+                    ForEach(SidebarDestination.settingsDestinations) { destination in
+                        Label(destination.title, systemImage: destination.systemImage)
+                            .tag(destination)
+                            .padding(.vertical, 7)
+                    }
                 }
             }
             .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 270)
@@ -117,6 +126,8 @@ struct MainWindowView: View {
             InboxPage()
         case .history:
             HistoryPage()
+        case .macSettings:
+            MacScrollSettingsPage(model: model.macScrollSettings)
         case .settings:
             SettingsPage()
         }

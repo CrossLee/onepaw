@@ -66,6 +66,7 @@ final class AppModel: ObservableObject {
     let imageCompression = ImageCompressionFeatureModel()
     let screenRecording = ScreenRecordingFeatureModel()
     let clipboardHistory: ClipboardHistoryFeatureModel
+    let macScrollSettings: MacScrollSettingsModel
     @Published private(set) var port: UInt16 = 5421
 
     private let store: SharedContentStore
@@ -136,6 +137,7 @@ final class AppModel: ObservableObject {
         self.store = createdStore
         self.router = router
         self.defaults = defaults
+        self.macScrollSettings = MacScrollSettingsModel(defaults: defaults)
         self.sessionToken = token
         self.usesCustomShareAccessCode = loadedAccessCode.usesCustomValue
         self.server = LocalHTTPServer(router: router, port: 5421)
@@ -232,6 +234,7 @@ final class AppModel: ObservableObject {
         }
 
         clipboardHistory.start()
+        macScrollSettings.refresh()
         refreshItems(announcesNewIncoming: false)
         startServer()
         if let storeInitializationWarning {

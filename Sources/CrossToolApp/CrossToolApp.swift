@@ -115,6 +115,15 @@ private struct MenuBarStatusLabel: View {
             .onAppear {
                 openMainWindowIfNeeded(for: model.mainWindowOpenRequestID)
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                model.macScrollSettings.refresh()
+            }
+            .onReceive(
+                NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+                    .receive(on: RunLoop.main)
+            ) { _ in
+                model.macScrollSettings.restartAfterWake()
+            }
             .onChange(of: model.mainWindowOpenRequestID) { _, requestID in
                 openMainWindowIfNeeded(for: requestID)
             }
