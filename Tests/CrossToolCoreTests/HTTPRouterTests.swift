@@ -321,6 +321,57 @@ import Testing
     #expect(acceptedNewRequest.statusCode == 200)
 }
 
+@Test func largeDownloadsUseStreamingFileHandleAndHonorByteRanges() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try SharedContentStore(inboxDirectory: root.appendingPathComponent("Inbox"))
+    let payload = Data("0123456789abcdefghijklmnopqrstuvwxyz".utf8)
+    let sourceFile = root.appendingPathComponent("stream-sample.bin")
+    try payload.write(to: sourceFile)
+    let item = try store.addSharedFile(at: sourceFile)
+
+    let router = HTTPRouter(store: store, sessionToken: "streamtoken", indexHTML: Data())
+
+    let fullResponse = router.handle(
+        HTTPRequest(
+            method: "GET",
+            target: "/download/\(item.id.uuidString)?token=streamtoken",
+            path: "/download/\(item.id.uuidString)",
+            query: ["token": "streamtoken"]
+        ),
+        streamingThreshold: 8
+    )
+    #expect(fullResponse.statusCode == 200)
+    #expect(fullResponse.body.isEmpty)
+    let fullStream = try #require(fullResponse.fileStream)
+    #expect(fullStream.offset == 0)
+    #expect(fullStream.length == UInt64(payload.count))
+    let headString = String(data: fullResponse.serializedHead(), encoding: .utf8) ?? ""
+    #expect(headString.contains("Content-Length: \(payload.count)"))
+    let streamedData = try fullStream.fileHandle.read(upToCount: Int(fullStream.length))
+    #expect(streamedData == payload)
+    try? fullStream.fileHandle.close()
+
+    let rangeResponse = router.handle(
+        HTTPRequest(
+            method: "GET",
+            target: "/download/\(item.id.uuidString)?token=streamtoken",
+            path: "/download/\(item.id.uuidString)",
+            query: ["token": "streamtoken"],
+            headers: ["range": "bytes=10-19"]
+        ),
+        streamingThreshold: 4
+    )
+    #expect(rangeResponse.statusCode == 206)
+    let rangeStream = try #require(rangeResponse.fileStream)
+    #expect(rangeStream.offset == 10)
+    #expect(rangeStream.length == 10)
+    try rangeStream.fileHandle.seek(toOffset: rangeStream.offset)
+    let partialData = try rangeStream.fileHandle.read(upToCount: Int(rangeStream.length))
+    #expect(String(data: partialData ?? Data(), encoding: .utf8) == "abcdefghij")
+    try? rangeStream.fileHandle.close()
+}
+
 private final class HTTPResponseBox: @unchecked Sendable {
     private let lock = NSLock()
     private var response: HTTPResponse?

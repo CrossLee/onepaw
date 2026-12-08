@@ -8,6 +8,10 @@ import Testing
 struct GlobalShortcutFeatureTests {
     @Test("New tool shortcuts are optional and descriptive")
     func optionalCommandMetadata() {
+        #expect(GlobalShortcutCommand.defaultGlobalShortcuts[.toggleFlashBar]?.compactSymbolLabel == "⌥ Space")
+        #expect(GlobalShortcutCommand.defaultGlobalShortcuts[.screenshotRegion]?.compactSymbolLabel == "⌃⇧1")
+        #expect(GlobalShortcutCommand.defaultGlobalShortcuts.count == 2)
+        #expect(GlobalShortcutCommand.requiredGlobalShortcutCommands == [.toggleFlashBar, .screenshotRegion])
         #expect(GlobalShortcutCommand.defaultGlobalShortcuts[.stopRecording] == nil)
         #expect(GlobalShortcutCommand.defaultGlobalShortcuts[.formatClipboardJSON] == nil)
         #expect(GlobalShortcutCommand.defaultGlobalShortcuts[.showMainWindow] == nil)
@@ -16,7 +20,7 @@ struct GlobalShortcutFeatureTests {
         #expect(!GlobalShortcutCommand.requiredGlobalShortcutCommands.contains(.showMainWindow))
         #expect(GlobalShortcutCommand.stopRecording.title == "停止录屏")
         #expect(GlobalShortcutCommand.formatClipboardJSON.title == "格式化剪贴板 JSON")
-        #expect(GlobalShortcutCommand.showMainWindow.title == "显示一爪主界面")
+        #expect(GlobalShortcutCommand.showMainWindow.title == "显示一镜主界面")
         #expect(GlobalShortcutCommand.stopRecording.systemImage == "stop.circle.fill")
         #expect(GlobalShortcutCommand.formatClipboardJSON.systemImage == "curlybraces.square")
         #expect(GlobalShortcutCommand.showMainWindow.systemImage == "macwindow")

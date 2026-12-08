@@ -22,7 +22,7 @@ enum ScreenRecordingSource: String, CaseIterable, Identifiable, Sendable {
     var summary: String {
         switch self {
         case .currentDisplay:
-            return "录制鼠标所在屏幕，并从画面中排除一爪"
+            return "录制鼠标所在屏幕，并从画面中排除一镜"
         case .region:
             return "拖拽框选一个固定区域，只录制框内画面"
         case .window:
@@ -58,7 +58,7 @@ extension GlobalShortcutCommand {
         case .stopRecording, .screenshotRegion, .screenshotWindow, .screenshotScreen,
              .screenshotDelayed, .screenshotFramed, .screenshotMultiWindow,
              .screenshotScrolling, .pickColor, .translateText,
-             .formatClipboardJSON, .showMainWindow:
+             .formatClipboardJSON, .showMainWindow, .toggleFlashBar:
             return nil
         }
     }
@@ -806,27 +806,18 @@ struct ScreenRecordingPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                PageHeader(
-                    title: "录屏",
-                    subtitle: "录制整个屏幕、框选固定区域或指定窗口；完成后先保存在本机"
-                )
-
-                if !appModel.hasScreenCapturePermission {
-                    recordingPermissionBanner
-                }
-
-                if model.isBusy {
-                    activeRecordingCard
-                } else {
-                    sourceCards
-                    optionCard
-                }
-
-                latestRecordingCard
+        VStack(alignment: .leading, spacing: 14) {
+            if !appModel.hasScreenCapturePermission {
+                WarmScreenCapturePermissionCard(title: "录屏需要屏幕与系统音频录制权限")
             }
-            .padding(30)
+
+            if model.isBusy {
+                activeRecordingCard
+            } else {
+                optionCard
+            }
+
+            latestRecordingCard
         }
         .confirmationDialog(
             "删除这段录屏？",
@@ -850,230 +841,136 @@ struct ScreenRecordingPage: View {
                 recordingPendingDeletion = nil
             }
         } message: { recording in
-            Text("将永久删除“\(recording.lastPathComponent)”。若已加入课堂共享，也会同步移除共享项。此操作无法撤销。")
-        }
-    }
-
-    private var sourceCards: some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 230), spacing: 16)],
-            spacing: 16
-        ) {
-            ForEach(ScreenRecordingSource.allCases) { source in
-                Button {
-                    appModel.startRecording(source)
-                } label: {
-                    HStack(spacing: 15) {
-                        Image(systemName: source.systemImage)
-                            .font(.system(size: 25, weight: .medium))
-                            .foregroundStyle(Color.crossToolAccent)
-                            .frame(width: 34)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(source.title)
-                                .font(.headline)
-                            Text(source.summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 8) {
-                            Text(appModel.shortcutLabel(for: source.shortcutCommand))
-                                .font(.system(.caption, design: .monospaced, weight: .semibold))
-                                .foregroundStyle(Color.crossToolAccent)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(Color.crossToolAccent.opacity(0.09))
-                                .clipShape(Capsule())
-                            Image(systemName: "record.circle")
-                                .foregroundStyle(.red)
-                        }
-                    }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, minHeight: 102)
-                    .background(.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.crossToolBorder, lineWidth: 1)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private var recordingPermissionBanner: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 22))
-                .foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("录屏需要屏幕与系统音频录制权限")
-                    .font(.headline)
-                Text("授权后请完全退出并重新打开一爪；取色功能不需要此权限。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("申请权限") {
-                appModel.requestScreenCapturePermission()
-            }
-            .buttonStyle(.borderedProminent)
-            Button("打开系统设置") {
-                appModel.openScreenCaptureSettings()
-            }
-        }
-        .padding(16)
-        .background(Color.orange.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 13))
-        .overlay {
-            RoundedRectangle(cornerRadius: 13)
-                .stroke(Color.orange.opacity(0.25), lineWidth: 1)
+            Text("将永久删除“\(recording.lastPathComponent)”。若已加入共享，也会同步移除共享项。此操作无法撤销。")
         }
     }
 
     private var optionCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("录制选项")
-                .font(.headline)
-            Toggle("录制系统声音", isOn: $model.capturesSystemAudio)
-            Toggle("显示鼠标指针", isOn: $model.showsCursor)
-            Text("首版暂不录制麦克风；录屏最长 2 小时或 10 GB，并会预留磁盘安全空间。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+        WarmBentoTile(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+            HStack(spacing: 22) {
+                Text("录制选项")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(OnePaneTheme.ink1)
+                Toggle("录制系统声音", isOn: $model.capturesSystemAudio)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                Toggle("显示鼠标指针", isOn: $model.showsCursor)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                Spacer()
+            }
         }
     }
 
     private var activeRecordingCard: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 14) {
             Circle()
-                .fill(model.isRecording ? Color.red : Color.orange)
-                .frame(width: 13, height: 13)
-                .shadow(
-                    color: model.isRecording ? Color.red.opacity(0.35) : .clear,
-                    radius: 5
-                )
-            VStack(alignment: .leading, spacing: 5) {
+                .fill(model.isRecording ? OnePaneTheme.danger : OnePaneTheme.amber)
+                .frame(width: 10, height: 10)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(activeTitle)
-                    .font(.headline)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(OnePaneTheme.ink1)
                 Text(model.statusMessage ?? "正在处理…")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(OnePaneTheme.ink2)
             }
             Spacer()
             if model.isRecording {
                 Text(model.elapsedText)
-                    .font(.system(.title3, design: .monospaced, weight: .semibold))
-                Button {
+                    .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(OnePaneTheme.ink1)
+                WarmActionButton(
+                    title: activeStopShortcutLabel.map { "停止 (\($0))" } ?? "停止录屏",
+                    systemImage: "stop.fill",
+                    role: .destructive
+                ) {
                     model.stop()
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "stop.fill")
-                        Text("停止录屏")
-                        if let shortcut = activeStopShortcutLabel {
-                            Text(shortcut)
-                                .font(.system(.caption, design: .monospaced, weight: .semibold))
-                        }
-                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
             } else if model.state != .stopping {
-                Button("取消", role: .destructive) {
+                WarmActionButton(title: "取消", role: .secondary) {
                     model.cancel()
                 }
             }
         }
-        .padding(20)
-        .background(Color.red.opacity(model.isRecording ? 0.055 : 0.025))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(OnePaneTheme.danger.opacity(0.12))
+        )
         .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.red.opacity(0.18), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(OnePaneTheme.danger.opacity(0.32), lineWidth: 1)
         }
     }
 
     private var latestRecordingCard: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
+        WarmBentoTile(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
                     Text("最近录屏")
-                        .font(.headline)
-                    Text("录屏默认只保存在本机，不会自动公开给学生")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("打开录屏文件夹", systemImage: "folder") {
-                    model.openRecordingsDirectory()
-                }
-            }
-
-            if let recording = model.latestRecording {
-                Divider()
-                HStack(spacing: 12) {
-                    Image(systemName: "film")
-                        .font(.system(size: 22))
-                        .foregroundStyle(Color.crossToolAccent)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(recording.lastPathComponent)
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                        Text(model.latestFileSizeText ?? "大小未知")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
                     Spacer()
-                    Button("播放", systemImage: "play.fill") {
-                        model.playLatestRecording()
+                    WarmActionButton(title: "录屏目录", systemImage: "folder", role: .ghost, compact: true) {
+                        model.openRecordingsDirectory()
                     }
-                    Button("在 Finder 中显示", systemImage: "folder") {
-                        model.revealLatestRecording()
+                }
+
+                if let recording = model.latestRecording {
+                    Rectangle().fill(OnePaneTheme.hairline).frame(height: 1)
+                    HStack(spacing: 10) {
+                        Image(systemName: "film")
+                            .font(.system(size: 18))
+                            .foregroundStyle(OnePaneTheme.amber)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(recording.lastPathComponent)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(OnePaneTheme.ink1)
+                                .lineLimit(1)
+                            Text(model.latestFileSizeText ?? "大小未知")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(OnePaneTheme.ink3)
+                        }
+                        Spacer()
+                        WarmActionButton(title: "播放", systemImage: "play.fill", role: .secondary, compact: true) {
+                            model.playLatestRecording()
+                        }
+                        WarmIconButton(systemImage: "folder", help: "在 Finder 中显示") {
+                            model.revealLatestRecording()
+                        }
+                        WarmIconButton(
+                            systemImage: "trash",
+                            isDestructive: true,
+                            isDisabled: !model.canDeleteLatestRecording,
+                            help: "删除录屏"
+                        ) {
+                            recordingPendingDeletion = recording
+                        }
+                        WarmActionButton(
+                            title: "加入共享",
+                            systemImage: "dot.radiowaves.left.and.right",
+                            role: .primary,
+                            isDisabled: !model.canShareLatestRecording,
+                            compact: true
+                        ) {
+                            shareRecording(recording)
+                        }
                     }
-                    Button("删除", systemImage: "trash", role: .destructive) {
-                        recordingPendingDeletion = recording
+                    if !model.canShareLatestRecording {
+                        Text("该录屏超过 256 MB，无法加入局域网共享")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(OnePaneTheme.amber)
                     }
-                    .disabled(!model.canDeleteLatestRecording)
-                    Button("加入课堂共享", systemImage: "person.2") {
-                        shareRecording(recording)
+                    if let deletionError = model.latestRecordingDeletionError {
+                        Label(deletionError, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(OnePaneTheme.danger)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.canShareLatestRecording)
+                } else {
+                    EmptyContentRow(systemImage: "film", text: model.statusMessage ?? "完成录屏后会显示在这里")
                 }
-                if !model.canShareLatestRecording {
-                    Text("该录屏超过 256 MB，当前课堂共享通道不会读取或公开它。")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-                if let deletionError = model.latestRecordingDeletionError {
-                    Label(deletionError, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            } else {
-                HStack(spacing: 10) {
-                    Image(systemName: "film")
-                    Text(model.statusMessage ?? "完成录屏后会显示在这里")
-                }
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
             }
-        }
-        .padding(20)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
         }
     }
 

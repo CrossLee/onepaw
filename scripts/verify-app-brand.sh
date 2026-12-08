@@ -4,7 +4,7 @@ onepaw_verify_bundle_brand() {
     local plist_path="$1" label="$2" key expected actual
     for key in CFBundleName CFBundleDisplayName CFBundleIdentifier CFBundleExecutable; do
         case "$key" in
-            CFBundleName|CFBundleDisplayName) expected="一爪" ;;
+            CFBundleName|CFBundleDisplayName) expected="一镜" ;;
             CFBundleIdentifier) expected="com.cross.crosstool" ;;
             CFBundleExecutable) expected="CrossToolApp" ;;
         esac

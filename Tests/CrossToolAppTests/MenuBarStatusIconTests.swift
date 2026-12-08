@@ -1,12 +1,17 @@
 @testable import CrossToolApp
+import AppKit
 import Testing
 
 @Suite("Menu bar status icon")
 struct MenuBarStatusIconTests {
-    @Test("Recording replaces the cat with a low-frequency recording pulse")
+    @Test("Recording replaces the OnePane pane glyph with a low-frequency recording pulse")
     func recordingUsesDistinctPulseFrames() {
-        #expect(MenuBarStatusState.idle.systemImageName == "cat.fill")
-        #expect(MenuBarStatusState.sharing.systemImageName == "cat.fill")
+        #expect(MenuBarStatusState.idle.usesCustomPaneGlyph)
+        #expect(MenuBarStatusState.sharing.usesCustomPaneGlyph)
+        #expect(!MenuBarStatusState.recording.usesCustomPaneGlyph)
+
+        #expect(MenuBarStatusState.idle.systemImageName == "onepane.menubar.pane")
+        #expect(MenuBarStatusState.sharing.systemImageName == "onepane.menubar.pane")
         #expect(MenuBarStatusState.recording.systemImageName == "record.circle.fill")
         #expect(
             MenuBarStatusState.recording.systemImageName(
@@ -16,8 +21,16 @@ struct MenuBarStatusIconTests {
         #expect(
             MenuBarStatusState.idle.systemImageName(
                 recordingPulseIsFilled: false
-            ) == "cat.fill"
+            ) == "onepane.menubar.pane"
         )
+    }
+
+    @Test("Custom menu bar pane glyph renders as an 18pt monochrome template NSImage")
+    func customMenuBarPaneTemplateImage() {
+        let image = MenuBarStatusIconRenderer.paneTemplateImage
+        #expect(image.isTemplate)
+        #expect(image.size == NSSize(width: 18, height: 18))
+        #expect(!image.representations.isEmpty)
     }
 
     @Test("Only sharing needs a badge because recording owns the main glyph")
@@ -35,14 +48,14 @@ struct MenuBarStatusIconTests {
         #expect(MenuBarStatusState(isRecording: true, isServerRunning: true) == .recording)
         #expect(
             MenuBarStatusState(isRecording: false, isServerRunning: false).systemImageName
-                == "cat.fill"
+                == "onepane.menubar.pane"
         )
     }
 
     @Test("Every status has a clear accessibility label")
     func accessibilityLabels() {
-        #expect(MenuBarStatusState.idle.accessibilityLabel == "一爪")
-        #expect(MenuBarStatusState.sharing.accessibilityLabel == "一爪正在共享")
-        #expect(MenuBarStatusState.recording.accessibilityLabel == "一爪正在录屏")
+        #expect(MenuBarStatusState.idle.accessibilityLabel == "一镜")
+        #expect(MenuBarStatusState.sharing.accessibilityLabel == "一镜正在共享")
+        #expect(MenuBarStatusState.recording.accessibilityLabel == "一镜正在录屏")
     }
 }

@@ -20,6 +20,7 @@ public enum GlobalShortcutCommand: String, CaseIterable, Identifiable, Hashable,
     case translateText = "translation.text"
     case formatClipboardJSON = "developer.jsonFormatClipboard"
     case showMainWindow = "application.showMainWindow"
+    case toggleFlashBar = "application.toggleFlashBar"
 
     public var id: String { rawValue }
 
@@ -42,6 +43,7 @@ public enum GlobalShortcutCommand: String, CaseIterable, Identifiable, Hashable,
         case .translateText: return 301
         case .formatClipboardJSON: return 401
         case .showMainWindow: return 501
+        case .toggleFlashBar: return 502
         }
     }
 
@@ -178,6 +180,15 @@ public struct GlobalShortcutModifiers: OptionSet, Hashable, Sendable, Codable {
         !subtracting(.supported).isEmpty
     }
 
+    public var compactSymbolLabel: String {
+        var symbols = ""
+        if contains(.control) { symbols += "⌃" }
+        if contains(.option) { symbols += "⌥" }
+        if contains(.shift) { symbols += "⇧" }
+        if contains(.command) { symbols += "⌘" }
+        return symbols
+    }
+
     /// Standard macOS menu order using explicit names so users do not have to
     /// translate the macOS Control symbol (`⌃`) before recording a shortcut.
     public var displayLabel: String {
@@ -248,9 +259,24 @@ public struct GlobalShortcut: Equatable, Hashable, Sendable, Codable {
         return modifierLabel + "+" + keyDisplay
     }
 
+    /// Compact native macOS keycap string (e.g. `⌥ Space`, `⌃⇧1`).
+    public var compactSymbolLabel: String {
+        let symbols = modifiers.compactSymbolLabel
+        let display = keyCode == 49 ? "Space" : keyDisplay
+        if symbols.isEmpty { return display }
+        return keyCode == 49 ? "\(symbols) \(display)" : "\(symbols)\(display)"
+    }
+
+    /// `Option + Space` is the standard conflict-free launcher chord on macOS
+    /// (leaving `Command + Space` for Spotlight) and never collides with
+    /// printable Option+letter diacritics.
+    public var isOptionSpaceLauncherChord: Bool {
+        keyCode == 49 && modifiers == .option
+    }
+
     public var validationIssues: [GlobalShortcutValidationIssue] {
         var issues: [GlobalShortcutValidationIssue] = []
-        if !modifiers.containsStrongModifier {
+        if !modifiers.containsStrongModifier && !isOptionSpaceLauncherChord {
             issues.append(.requiresCommandOrControlModifier)
         }
         if modifiers == .command {

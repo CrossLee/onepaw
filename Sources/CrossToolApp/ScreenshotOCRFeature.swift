@@ -35,7 +35,7 @@ enum ScreenshotTextRecognitionError: LocalizedError, Sendable {
         case .cpuFallbackUnavailable:
             return "这台 Mac 暂时无法启用文字识别备用模式"
         case .attemptsFailed(let primary, let fallback):
-            return "Mac 本地文字识别暂时不可用（主路径：\(primary.shortDescription)；备用路径：\(fallback.shortDescription)）。可以重新识别，或退出并重新打开一爪后再试。"
+            return "Mac 本地文字识别暂时不可用（主路径：\(primary.shortDescription)；备用路径：\(fallback.shortDescription)）。可以重新识别，或退出并重新打开一镜后再试。"
         }
     }
 }

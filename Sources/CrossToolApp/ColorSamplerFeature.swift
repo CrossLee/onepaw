@@ -177,207 +177,200 @@ struct ColorSamplerPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("提取颜色")
-                        .font(.system(size: 28, weight: .semibold))
-                    Text("实时预览屏幕像素并提取标准 sRGB 颜色，可复制 HEX、RGB 或 HSL")
-                        .foregroundStyle(.secondary)
-                }
-
+            VStack(alignment: .leading, spacing: 16) {
                 selectionCard
                 recentColorsCard
             }
-            .padding(30)
+            .padding(22)
         }
     }
 
     private var selectionCard: some View {
-        HStack(alignment: .top, spacing: 24) {
-            colorPreview
-                .frame(width: 176, height: 176)
+        WarmBentoTile(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)) {
+            HStack(alignment: .top, spacing: 20) {
+                colorPreview
+                    .frame(width: 164, height: 164)
 
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.selectedColor == nil ? "尚未取色" : "当前颜色")
-                            .font(.headline)
-                        Text(model.statusMessage ?? "开始后，鼠标旁会实时显示放大像素、色块与色值")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        appModel.beginColorSampling()
-                    } label: {
-                        Label(model.isSampling ? "正在取色…" : "开始取色", systemImage: "eyedropper")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.isSampling)
-
-                    Text(appModel.shortcutLabel(for: .pickColor))
-                        .font(.system(.caption, design: .monospaced, weight: .semibold))
-                        .foregroundStyle(Color.crossToolAccent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color.crossToolAccent.opacity(0.09))
-                        .clipShape(Capsule())
-                }
-
-                if let color = model.selectedColor {
-                    Picker("复制格式", selection: $model.selectedFormat) {
-                        ForEach(ScreenColorTextFormat.allCases) { format in
-                            Text(format.title).tag(format)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-
+                VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
-                        Text(color.text(for: model.selectedFormat))
-                            .font(.system(.title3, design: .monospaced, weight: .medium))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("复制", systemImage: "doc.on.doc") {
-                            model.copySelectedColor()
-                        }
-                        .keyboardShortcut("c", modifiers: [.command, .shift])
-                    }
-                    .padding(12)
-                    .background(Color.secondary.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                    VStack(spacing: 0) {
-                        ForEach(ScreenColorTextFormat.allCases) { format in
-                            ColorValueRow(
-                                title: format.title,
-                                value: color.text(for: format)
-                            ) {
-                                model.copy(color, as: format)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(model.selectedColor == nil ? "屏幕取色" : "当前颜色")
+                                .font(.system(size: 14.5, weight: .semibold))
+                                .foregroundStyle(OnePaneTheme.ink1)
+                            if let status = model.statusMessage {
+                                Text(status)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(OnePaneTheme.ink2)
                             }
-                            if format != ScreenColorTextFormat.allCases.last {
-                                Divider()
+                        }
+                        Spacer()
+                        if let key = appModel.compactShortcutLabel(for: .pickColor) {
+                            WarmKeycap(text: key)
+                        }
+                        WarmActionButton(
+                            title: model.isSampling ? "取色中…" : "开始取色",
+                            systemImage: "eyedropper",
+                            role: .primary,
+                            isDisabled: model.isSampling
+                        ) {
+                            appModel.beginColorSampling()
+                        }
+                    }
+
+                    if let color = model.selectedColor {
+                        WarmSegmentedControl(
+                            options: ScreenColorTextFormat.allCases.map { ($0.title, $0) },
+                            selection: $model.selectedFormat,
+                            fullWidth: true
+                        )
+
+                        HStack(spacing: 10) {
+                            Text(color.text(for: model.selectedFormat))
+                                .font(.system(size: 17, weight: .medium, design: .monospaced))
+                                .foregroundStyle(OnePaneTheme.ink1)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            WarmActionButton(title: "复制", systemImage: "doc.on.doc", role: .secondary, compact: true) {
+                                model.copySelectedColor()
+                            }
+                            .keyboardShortcut("c", modifiers: [.command, .shift])
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.black.opacity(0.24))
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+
+                        VStack(spacing: 0) {
+                            ForEach(ScreenColorTextFormat.allCases) { format in
+                                ColorValueRow(
+                                    title: format.title,
+                                    value: color.text(for: format)
+                                ) {
+                                    model.copy(color, as: format)
+                                }
+                                if format != ScreenColorTextFormat.allCases.last {
+                                    Rectangle().fill(OnePaneTheme.hairline).frame(height: 1)
+                                }
                             }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(22)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.primary.opacity(0.11), lineWidth: 1)
         }
     }
 
     @ViewBuilder
     private var colorPreview: some View {
         if let color = model.selectedColor {
-            RoundedRectangle(cornerRadius: 18)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(nsColor: color.appKitColor))
                 .overlay(alignment: .bottomLeading) {
                     Text(color.hexText)
-                        .font(.system(.subheadline, design: .monospaced, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(12)
+                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.55), in: Capsule())
+                        .padding(10)
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 18)
-                        .stroke(Color.primary.opacity(0.16), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
                 }
         } else {
-            RoundedRectangle(cornerRadius: 18)
-                .fill(Color.secondary.opacity(0.07))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.black.opacity(0.20))
                 .overlay {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 8) {
                         Image(systemName: "eyedropper")
-                            .font(.system(size: 34, weight: .light))
+                            .font(.system(size: 28, weight: .light))
+                            .foregroundStyle(OnePaneTheme.gold)
                         Text("等待取色")
-                            .font(.subheadline)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(OnePaneTheme.ink3)
                     }
-                    .foregroundStyle(.secondary)
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 18)
-                        .stroke(Color.secondary.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(OnePaneTheme.tileBorderHover, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                 }
         }
     }
 
     private var recentColorsCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
+        WarmBentoTile(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
                     Text("最近颜色")
-                        .font(.headline)
-                    Text("最多保留 12 个，退出一爪后仍会保留")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if !model.recentColors.isEmpty {
-                    Button("清空", role: .destructive) {
-                        model.clearRecentColors()
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                    WarmPillBadge(text: "\(model.recentColors.count)/12")
+                    Spacer()
+                    if !model.recentColors.isEmpty {
+                        WarmActionButton(title: "清空", systemImage: "trash", role: .destructive, compact: true) {
+                            model.clearRecentColors()
+                        }
                     }
                 }
-            }
 
-            if model.recentColors.isEmpty {
-                HStack(spacing: 10) {
-                    Image(systemName: "clock")
-                    Text("提取的颜色会显示在这里")
-                }
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            } else {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 112), spacing: 12)],
-                    spacing: 12
-                ) {
-                    ForEach(model.recentColors) { color in
-                        Button {
-                            model.selectRecentColor(color)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(Color(nsColor: color.appKitColor))
-                                    .frame(height: 54)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .stroke(Color.primary.opacity(0.14), lineWidth: 1)
-                                    }
-                                Text(color.hexText)
-                                    .font(.system(.caption, design: .monospaced))
-                                    .foregroundStyle(.primary)
+                if model.recentColors.isEmpty {
+                    EmptyContentRow(systemImage: "clock", text: "提取的颜色会显示在这里")
+                } else {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 108), spacing: 10)],
+                        spacing: 10
+                    ) {
+                        ForEach(model.recentColors) { color in
+                            Button {
+                                model.selectRecentColor(color)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(Color(nsColor: color.appKitColor))
+                                        .frame(height: 48)
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                                        }
+                                    Text(color.hexText)
+                                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(OnePaneTheme.ink1)
+                                }
+                                .padding(8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(Color.black.opacity(0.22))
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .strokeBorder(
+                                            model.selectedColor == color ? OnePaneTheme.goldBorder : OnePaneTheme.tileBorder,
+                                            lineWidth: 1
+                                        )
+                                }
+                                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                             }
-                            .padding(8)
-                            .background(Color.secondary.opacity(0.055))
-                            .clipShape(RoundedRectangle(cornerRadius: 11))
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            ForEach(ScreenColorTextFormat.allCases) { format in
-                                Button("复制 \(format.title)") {
-                                    model.copy(color, as: format)
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                ForEach(ScreenColorTextFormat.allCases) { format in
+                                    Button("复制 \(format.title)") {
+                                        model.copy(color, as: format)
+                                    }
                                 }
                             }
+                            .accessibilityLabel("最近颜色 \(color.hexText)")
                         }
-                        .accessibilityLabel("最近颜色 \(color.hexText)")
                     }
                 }
             }
-        }
-        .padding(20)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.primary.opacity(0.11), lineWidth: 1)
         }
     }
 }
@@ -390,17 +383,16 @@ private struct ColorValueRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(OnePaneTheme.ink3)
                 .frame(width: 36, alignment: .leading)
             Text(value)
-                .font(.system(.subheadline, design: .monospaced))
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(OnePaneTheme.ink1)
                 .textSelection(.enabled)
             Spacer()
-            Button("复制 \(title)", systemImage: "doc.on.doc", action: copy)
-                .labelStyle(.iconOnly)
-                .help("复制 \(title)")
+            WarmIconButton(systemImage: "doc.on.doc", size: 26, help: "复制 \(title)", action: copy)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
     }
 }

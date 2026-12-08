@@ -4,21 +4,30 @@ import CrossToolCore
 import SwiftUI
 
 extension Color {
-    static let crossToolAccent = Color(red: 0.34, green: 0.34, blue: 0.97)
-    static let crossToolCanvas = Color(nsColor: .windowBackgroundColor)
-    static let crossToolBorder = Color.primary.opacity(0.11)
+    static let crossToolAccent = OnePaneTheme.gold
+    static let crossToolCanvas = Color.clear
+    static let crossToolBorder = OnePaneTheme.tileBorder
 }
 
 struct PageHeader: View {
     let title: String
     let subtitle: String
 
+    init(title: String, subtitle: String = "") {
+        self.title = title
+        self.subtitle = subtitle
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 28, weight: .semibold))
-            Text(subtitle)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(OnePaneTheme.ink1)
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(OnePaneTheme.ink2)
+            }
         }
     }
 }
@@ -29,46 +38,88 @@ struct SharingStatusCard: View {
     @State private var showingAccessCodeEditor = false
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
             Circle()
                 .fill(statusColor)
-                .frame(width: 11, height: 11)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(statusTitle)
-                    .font(.headline)
-                HStack(spacing: 7) {
-                    Text(model.shareAddress)
-                    Text("·")
-                        .foregroundStyle(.tertiary)
-                    Text("访问码 \(model.sessionToken)")
+                .frame(width: 9, height: 9)
+                .shadow(color: model.isServerRunning ? statusColor.opacity(0.6) : .clear, radius: 5)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(statusTitle)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                    WarmPillBadge(
+                        text: "访问码 \(model.sessionToken)",
+                        foreground: OnePaneTheme.gold,
+                        background: OnePaneTheme.goldSoft
+                    )
                     Button("修改") {
                         showingAccessCodeEditor = true
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color.crossToolAccent)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(OnePaneTheme.gold)
                     .accessibilityLabel("修改共享访问码")
                 }
-                .font(.system(.subheadline, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .lineLimit(1)
+
+                Text(model.shareAddress)
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .foregroundStyle(OnePaneTheme.ink2)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
             }
-            Spacer(minLength: 20)
-            Button("复制链接", systemImage: "link") { model.copyShareLink() }
+
+            Spacer(minLength: 12)
+
+            HStack(spacing: 8) {
+                WarmRingButton(
+                    systemImage: "link",
+                    accent: OnePaneTheme.gold,
+                    isPrimary: model.isServerRunning,
+                    size: 36,
+                    help: "复制共享链接"
+                ) {
+                    model.copyShareLink()
+                }
                 .disabled(!model.isServerRunning)
-            Button(model.isServerRunning ? "停止共享" : "开始共享", systemImage: model.isServerRunning ? "stop.fill" : "play.fill") {
-                model.toggleServer()
+                .opacity(model.isServerRunning ? 1 : 0.4)
+                .accessibilityLabel("复制链接")
+
+                WarmRingButton(
+                    systemImage: "qrcode",
+                    accent: OnePaneTheme.cyan,
+                    isPrimary: false,
+                    size: 36,
+                    help: "显示二维码"
+                ) {
+                    showingQRCode = true
+                }
+                .disabled(!model.isServerRunning)
+                .opacity(model.isServerRunning ? 1 : 0.4)
+                .accessibilityLabel("显示二维码")
+
+                WarmRingButton(
+                    systemImage: model.isServerRunning ? "stop.fill" : "play.fill",
+                    accent: model.isServerRunning ? OnePaneTheme.emerald : OnePaneTheme.ink3,
+                    isPrimary: model.isServerRunning,
+                    size: 36,
+                    help: model.isServerRunning ? "停止共享" : "开始共享"
+                ) {
+                    model.toggleServer()
+                }
+                .accessibilityLabel(model.isServerRunning ? "停止共享" : "开始共享")
             }
-            .tint(model.isServerRunning ? .red : .crossToolAccent)
-            Button("显示二维码", systemImage: "qrcode") { showingQRCode = true }
-                .disabled(!model.isServerRunning)
         }
-        .padding(20)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(OnePaneTheme.tileFill)
+        )
         .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
         }
         .sheet(isPresented: $showingAccessCodeEditor) {
             ShareAccessCodeEditor(accessCode: model.sessionToken)
@@ -78,19 +129,19 @@ struct SharingStatusCard: View {
 
     private var statusColor: Color {
         switch model.serverState {
-        case .running: return .green
-        case .starting: return .orange
-        case .failed: return .red
-        case .stopped: return .secondary
+        case .running: return OnePaneTheme.emerald
+        case .starting: return OnePaneTheme.amber
+        case .failed: return OnePaneTheme.danger
+        case .stopped: return OnePaneTheme.ink3
         }
     }
 
     private var statusTitle: String {
         switch model.serverState {
-        case .running: return "局域网共享已开启"
-        case .starting: return "正在启动共享服务…"
+        case .running: return "局域网快传"
+        case .starting: return "启动中…"
         case .failed(let message): return "启动失败：\(message)"
-        case .stopped: return "局域网共享未开启"
+        case .stopped: return "共享已关闭"
         }
     }
 }
@@ -101,34 +152,47 @@ struct QuickActionCard: View {
     let systemImage: String
     let action: () -> Void
 
+    @State private var isHovering = false
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: 13) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(Color.crossToolAccent)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 4) {
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(OnePaneTheme.gold)
+                    .frame(width: 26)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.headline)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(OnePaneTheme.ink2)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(OnePaneTheme.ink3)
             }
-            .padding(17)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
             .frame(maxWidth: .infinity)
-            .background(.background)
-            .clipShape(RoundedRectangle(cornerRadius: 13))
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(isHovering ? OnePaneTheme.tileHover : OnePaneTheme.tileFill)
+            )
             .overlay {
-                RoundedRectangle(cornerRadius: 13)
-                    .stroke(Color.crossToolBorder, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(isHovering ? OnePaneTheme.tileBorderHover : OnePaneTheme.tileBorder, lineWidth: 1)
+                    .allowsHitTesting(false)
             }
+            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
     }
 }
 
@@ -139,24 +203,28 @@ struct FileDropZone: View {
 
     var body: some View {
         Button(action: chooseFiles) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 21, weight: .medium))
-                    .foregroundStyle(Color.crossToolAccent)
-                Text("拖入文件，立即分享")
-                    .font(.headline)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(isTargeted ? OnePaneTheme.gold : OnePaneTheme.ink2)
+                Text("拖入文件加入共享，或点击选取")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isTargeted ? OnePaneTheme.ink1 : OnePaneTheme.ink2)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 88)
-            .background(isTargeted ? Color.crossToolAccent.opacity(0.08) : Color.clear)
+            .frame(height: 66)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(isTargeted ? OnePaneTheme.goldSoft : OnePaneTheme.tileFill.opacity(0.65))
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .overlay {
-            RoundedRectangle(cornerRadius: 14)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .stroke(
-                    isTargeted ? Color.crossToolAccent : Color.secondary.opacity(0.45),
-                    style: StrokeStyle(lineWidth: 1.3, dash: [6, 5])
+                    isTargeted ? OnePaneTheme.gold : OnePaneTheme.tileBorderHover,
+                    style: StrokeStyle(lineWidth: 1.1, dash: [5, 4])
                 )
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -181,21 +249,26 @@ struct ContentSection<Content: View>: View {
         VStack(spacing: 0) {
             HStack {
                 Text(title)
-                    .font(.headline)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(OnePaneTheme.ink2)
                 Spacer()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            Divider()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            Rectangle()
+                .fill(OnePaneTheme.hairline)
+                .frame(height: 1)
             VStack(spacing: 0) {
                 content
             }
         }
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(OnePaneTheme.tileFill)
+        )
         .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
         }
     }
 }
@@ -205,14 +278,17 @@ struct EmptyContentRow: View {
     let text: String
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: systemImage)
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 13))
+                .foregroundStyle(OnePaneTheme.ink3)
             Text(text)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OnePaneTheme.ink3)
             Spacer()
         }
-        .padding(20)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 15)
     }
 }
 
@@ -221,74 +297,106 @@ struct SharedItemRow: View {
     let item: SharedItem
     let showsRemove: Bool
     var showsPublish = false
+    @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             thumbnail
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
-                    .lineLimit(2)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(OnePaneTheme.ink1)
+                    .lineLimit(1)
                 HStack(spacing: 5) {
                     if let bytes = item.byteCount {
                         Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                            .monospacedDigit()
                     }
                     if item.direction == .incoming {
-                        Text("· 同学上传")
+                        Text("· 外部传入")
                         if let remote = item.remoteAddress {
                             Text("· \(remote)")
                         }
                     } else {
-                        Text("· 老师分享")
+                        Text("· 本机发出")
                     }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11))
+                .foregroundStyle(OnePaneTheme.ink3)
             }
             Spacer()
-            if item.kind == .text {
-                Button("复制", systemImage: "doc.on.doc") { model.copyText(item) }
-                    .labelStyle(.iconOnly)
+            HStack(spacing: 6) {
+                if item.kind == .text {
+                    Button {
+                        model.copyText(item)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 12))
+                            .foregroundStyle(OnePaneTheme.ink2)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
+                    }
+                    .buttonStyle(.plain)
                     .help("复制文字")
-            } else {
-                Button("在 Finder 中显示", systemImage: "folder") { model.reveal(item) }
-                    .labelStyle(.iconOnly)
+                } else {
+                    Button {
+                        model.reveal(item)
+                    } label: {
+                        Image(systemName: "folder")
+                            .font(.system(size: 12))
+                            .foregroundStyle(OnePaneTheme.ink2)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
+                    }
+                    .buttonStyle(.plain)
                     .help("在 Finder 中显示")
-            }
-            if showsRemove {
-                Button("从共享区移除", systemImage: "trash", role: .destructive) {
-                    model.removePublicItem(item)
                 }
-                .labelStyle(.iconOnly)
-                .help("从课堂共享区移除")
-            } else if showsPublish, item.direction == .incoming {
-                Button("重新共享", systemImage: "arrow.up.doc") {
-                    model.publishIncoming(item)
+                if showsRemove {
+                    Button(role: .destructive) {
+                        model.removePublicItem(item)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12))
+                            .foregroundStyle(OnePaneTheme.danger.opacity(0.9))
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("从共享区移除")
+                } else if showsPublish, item.direction == .incoming {
+                    Button {
+                        model.publishIncoming(item)
+                    } label: {
+                        Image(systemName: "arrow.up.doc")
+                            .font(.system(size: 12))
+                            .foregroundStyle(OnePaneTheme.gold)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("重新加入共享区")
                 }
-                .labelStyle(.iconOnly)
-                .help("重新加入课堂共享区")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(isHovering ? Color.white.opacity(0.03) : Color.clear)
+        .onHover { isHovering = $0 }
     }
 
     @ViewBuilder
     private var thumbnail: some View {
-        if item.kind == .image,
-           let url = item.fileURL,
-           let image = NSImage(contentsOf: url) {
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 52, height: 42)
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+        if item.kind == .image, let url = item.fileURL {
+            AsyncDownsampledThumbnail(url: url, maxPixelSize: 128)
+                .frame(width: 44, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
             Image(systemName: item.kind == .text ? "text.alignleft" : "doc.fill")
-                .font(.system(size: 22))
-                .foregroundStyle(item.kind == .text ? Color.crossToolAccent : Color.secondary)
-                .frame(width: 52, height: 42)
-                .background(Color.secondary.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .font(.system(size: 16))
+                .foregroundStyle(item.kind == .text ? OnePaneTheme.gold : OnePaneTheme.ink2)
+                .frame(width: 44, height: 36)
+                .background(Color.white.opacity(0.05))
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
     }
 }
@@ -299,31 +407,34 @@ struct ShareTextSheet: View {
     @State private var text = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("分享文字")
-                .font(.title2.weight(.semibold))
-            Text("对方打开共享页面后即可复制这段文字或链接。")
-                .foregroundStyle(.secondary)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(OnePaneTheme.ink1)
             TextEditor(text: $text)
-                .font(.body)
+                .font(.system(size: 13.5))
                 .padding(8)
                 .frame(minHeight: 150)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.25)))
                 .overlay {
                     RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.crossToolBorder, lineWidth: 1)
+                        .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
                 }
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
-                Button("取消") { dismiss() }
-                Button("加入共享") {
+                WarmActionButton(title: "取消", role: .secondary) { dismiss() }
+                WarmActionButton(
+                    title: "加入共享",
+                    role: .primary,
+                    isDisabled: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ) {
                     if model.addText(text) { dismiss() }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(24)
-        .frame(width: 480)
+        .padding(22)
+        .frame(width: 460)
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -338,35 +449,38 @@ struct QRCodeSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 18) {
-            Text("扫描二维码访问")
-                .font(.title2.weight(.semibold))
+        VStack(spacing: 16) {
+            Text("扫码访问")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(OnePaneTheme.ink1)
             if let image = makeQRCode() {
                 Image(nsImage: image)
                     .interpolation(.none)
                     .resizable()
-                    .frame(width: 240, height: 240)
-                    .padding(18)
+                    .frame(width: 220, height: 220)
+                    .padding(16)
                     .background(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             Text(value)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(OnePaneTheme.ink2)
                 .textSelection(.enabled)
             if let accessCode {
-                Text("访问码：\(accessCode)")
-                    .font(.system(.callout, design: .monospaced, weight: .semibold))
-                    .textSelection(.enabled)
+                WarmPillBadge(
+                    text: "访问码 \(accessCode)",
+                    foreground: OnePaneTheme.gold,
+                    background: OnePaneTheme.goldSoft
+                )
             }
-            Text("请确保设备连接到同一局域网")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button("完成") { dismiss() }
-                .keyboardShortcut(.defaultAction)
+            WarmActionButton(title: "完成", role: .primary, minWidth: 96) {
+                dismiss()
+            }
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(28)
-        .frame(width: 360)
+        .padding(24)
+        .frame(width: 340)
+        .preferredColorScheme(.dark)
     }
 
     private func makeQRCode() -> NSImage? {
@@ -387,21 +501,30 @@ struct NoticeToast: View {
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+        HStack(spacing: 9) {
+            Circle()
+                .fill(OnePaneTheme.emerald)
+                .frame(width: 7, height: 7)
             Text(text)
-                .font(.subheadline)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(OnePaneTheme.ink1)
             Button(action: dismiss) {
                 Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(OnePaneTheme.ink3)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .background(.ultraThickMaterial)
-        .clipShape(Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 16, y: 5)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(
+            Capsule()
+                .fill(Color(red: 0.14, green: 0.12, blue: 0.10).opacity(0.95))
+        )
+        .overlay {
+            Capsule()
+                .strokeBorder(OnePaneTheme.goldBorder, lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
     }
 }

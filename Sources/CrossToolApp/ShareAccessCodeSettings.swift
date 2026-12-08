@@ -49,11 +49,24 @@ struct ShareAccessCodeEditor: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var model: AppModel
 
+    let accessCode: String
+    var onDismiss: (() -> Void)?
+
     @State private var draft: String
     @State private var validationMessage: String?
 
-    init(accessCode: String) {
+    init(accessCode: String, onDismiss: (() -> Void)? = nil) {
+        self.accessCode = accessCode
+        self.onDismiss = onDismiss
         _draft = State(initialValue: accessCode)
+    }
+
+    private func closeEditor() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
+        }
     }
 
     var body: some View {
@@ -96,10 +109,10 @@ struct ShareAccessCodeEditor: View {
             HStack {
                 Button(model.usesCustomShareAccessCode ? "恢复随机访问码" : "换一个随机访问码") {
                     model.resetShareAccessCode()
-                    dismiss()
+                    closeEditor()
                 }
                 Spacer()
-                Button("取消") { dismiss() }
+                Button("取消") { closeEditor() }
                     .keyboardShortcut(.cancelAction)
                 Button("保存并更新链接", action: save)
                     .buttonStyle(.borderedProminent)
@@ -113,7 +126,7 @@ struct ShareAccessCodeEditor: View {
     private func save() {
         do {
             try model.applyShareAccessCode(draft)
-            dismiss()
+            closeEditor()
         } catch {
             validationMessage = error.localizedDescription
         }

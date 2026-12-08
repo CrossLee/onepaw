@@ -19,6 +19,7 @@ import Testing
         .translateText: ("translation.text", 301),
         .formatClipboardJSON: ("developer.jsonFormatClipboard", 401),
         .showMainWindow: ("application.showMainWindow", 501),
+        .toggleFlashBar: ("application.toggleFlashBar", 502),
     ]
 
     #expect(expected.count == GlobalShortcutCommand.allCases.count)
@@ -37,6 +38,18 @@ import Testing
 
     #expect(GlobalShortcutCommand(registrationID: 0) == nil)
     #expect(GlobalShortcutCommand(registrationID: UInt32.max) == nil)
+}
+
+@Test func optionSpaceLauncherChordIsValidWhileOptionLetterRemainsRejected() {
+    let optionSpace = GlobalShortcut(keyCode: 49, modifiers: [.option])
+    #expect(optionSpace.isOptionSpaceLauncherChord)
+    #expect(optionSpace.isValid)
+    #expect(optionSpace.compactSymbolLabel == "⌥ Space")
+
+    let optionC = GlobalShortcut(keyCode: 8, modifiers: [.option])
+    #expect(!optionC.isOptionSpaceLauncherChord)
+    #expect(!optionC.isValid)
+    #expect(optionC.validationIssues.contains(.requiresCommandOrControlModifier))
 }
 
 @Test func globalShortcutCommandsBridgeToStringKeyedPersistedBindings() {

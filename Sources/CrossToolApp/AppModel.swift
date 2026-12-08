@@ -61,6 +61,7 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var sessionToken: String
     @Published private(set) var usesCustomShareAccessCode: Bool
+    @Published private(set) var autoStartServerOnLaunch: Bool
     let colorSampler = ColorSamplerViewModel()
     let developerTools = DeveloperToolsFeatureModel()
     let imageCompression = ImageCompressionFeatureModel()
@@ -83,6 +84,7 @@ final class AppModel: ObservableObject {
     private var isGlobalShortcutRecordingActive = false
     private var screenCapturePermissionGate = ScreenCapturePermissionGate()
     private var screenshotEditorWindowController: ScreenshotEditorWindowController?
+    private var quickFlashController: QuickFlashPanelController?
     private let pinnedScreenshotManager = PinnedScreenshotManager()
     private let clipboardHistoryObservationGate: ClipboardHistoryObservationGate
     private let selectedTextCaptureService: SelectedTextCaptureService
@@ -140,6 +142,7 @@ final class AppModel: ObservableObject {
         self.macScrollSettings = MacScrollSettingsModel(defaults: defaults)
         self.sessionToken = token
         self.usesCustomShareAccessCode = loadedAccessCode.usesCustomValue
+        self.autoStartServerOnLaunch = defaults.object(forKey: Self.autoStartServerDefaultsKey) as? Bool ?? true
         self.server = LocalHTTPServer(router: router, port: 5421)
         self.screenshotService = ScreenshotService(outputDirectory: directories.drafts)
         self.screenshotsDirectory = directories.screenshots
@@ -233,10 +236,16 @@ final class AppModel: ObservableObject {
             Self.logger.info("Registered global tool shortcuts: \(labels, privacy: .public)")
         }
 
+        self.quickFlashController = QuickFlashPanelController(appModel: self)
         clipboardHistory.start()
         macScrollSettings.refresh()
         refreshItems(announcesNewIncoming: false)
-        startServer()
+        if autoStartServerOnLaunch {
+            startServer()
+        }
+        if AppRelauncher.consumePendingMainWindowReopen(from: defaults) {
+            presentMainWindow()
+        }
         if let storeInitializationWarning {
             notice = storeInitializationWarning
         }
@@ -283,6 +292,24 @@ final class AppModel: ObservableObject {
 
     func configuredShortcutLabel(for command: GlobalShortcutCommand) -> String? {
         globalShortcuts[command]?.displayLabel
+    }
+
+    func compactShortcutLabel(for command: GlobalShortcutCommand) -> String? {
+        globalShortcuts[command]?.compactSymbolLabel
+    }
+
+    func setAutoStartServerOnLaunch(_ enabled: Bool) {
+        guard autoStartServerOnLaunch != enabled else { return }
+        autoStartServerOnLaunch = enabled
+        defaults.set(enabled, forKey: Self.autoStartServerDefaultsKey)
+        notice = enabled ? "启动时将自动开启局域网快传" : "启动时不再自动开启局域网快传"
+    }
+
+    func toggleFlashBar() {
+        if quickFlashController == nil {
+            quickFlashController = QuickFlashPanelController(appModel: self)
+        }
+        quickFlashController?.toggle()
     }
 
     func applyGlobalShortcuts(_ shortcuts: [GlobalShortcutCommand: GlobalShortcut]) throws {
@@ -369,6 +396,8 @@ final class AppModel: ObservableObject {
             presentClipboardJSONFormatter()
         case .showMainWindow:
             presentMainWindow()
+        case .toggleFlashBar:
+            toggleFlashBar()
         case .screenshotRegion, .screenshotWindow, .screenshotScreen,
              .screenshotDelayed, .screenshotFramed, .screenshotMultiWindow,
              .screenshotScrolling:
@@ -380,6 +409,65 @@ final class AppModel: ObservableObject {
         textTranslationLaunchRequest = nil
         selectedDestination = .translation
         presentMainWindow()
+    }
+
+    func presentTextTranslation(with text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            presentTextTranslation()
+            return
+        }
+        let direction = QuickTranslationDirectionResolver.direction(for: trimmed)
+            ?? .englishToChinese
+        textTranslationLaunchRequest = TextTranslationLaunchRequest(
+            payload: .translate(text: trimmed, direction: direction)
+        )
+        selectedDestination = .translation
+        presentMainWindow()
+    }
+
+    func pinImageFromQuickFlash(_ image: NSImage) {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            notice = "无法解析图片内容"
+            return
+        }
+        do {
+            _ = try pinnedScreenshotManager.pin(
+                image: cgImage,
+                targetScreen: NSScreen.main,
+                selectForKeyboard: false
+            )
+            notice = "图片已固定为桌面贴图"
+        } catch {
+            notice = "无法固定贴图：\(error.localizedDescription)"
+        }
+    }
+
+    func openExternalImageInEditor(draftURL: URL) {
+        if let screenshotEditorWindowController {
+            screenshotEditorWindowController.bringToFront()
+            notice = "请先完成当前截图的编辑"
+            return
+        }
+        let ext = draftURL.pathExtension.isEmpty ? "png" : draftURL.pathExtension
+        let managedDraft = screenshotDraftsDirectory.appendingPathComponent(
+            "flash-\(UUID().uuidString).\(ext)"
+        )
+        do {
+            try FileManager.default.copyItem(at: draftURL, to: managedDraft)
+            if draftURL.deletingLastPathComponent().standardizedFileURL
+                != screenshotDraftsDirectory.standardizedFileURL
+            {
+                try? FileManager.default.removeItem(at: draftURL)
+            }
+            presentScreenshotEditor(
+                draftURL: managedDraft,
+                originalWasAutomaticallyCopied: false,
+                automaticCopyError: nil
+            )
+        } catch {
+            notice = "无法打开标注编辑器：\(error.localizedDescription)"
+        }
     }
 
     func presentDeveloperTools() {
@@ -463,15 +551,15 @@ final class AppModel: ObservableObject {
                 }
             case .permissionRequired:
                 payload = .message(
-                    "快捷翻译需要辅助功能权限。请在“系统设置 → 隐私与安全性 → 辅助功能”允许一爪，授权后重新按快捷键。"
+                    "快捷翻译需要辅助功能权限。请在“系统设置 → 隐私与安全性 → 辅助功能”允许一镜，授权后重新按快捷键。"
                 )
             case .noSelection:
                 payload = .message("没有读取到选中文字。请先在其他 App 中选中一段中文或英文，再按快捷键。")
             case .secureInput:
-                payload = .message("当前是密码框或安全输入区域，一爪不会读取这里的内容。")
+                payload = .message("当前是密码框或安全输入区域，一镜不会读取这里的内容。")
             case .clipboardUnavailable:
                 payload = .message(
-                    "为保护原剪贴板，一爪没有执行快捷翻译。请先手动复制文字，再在翻译页点击“粘贴”。"
+                    "为保护原剪贴板，一镜没有执行快捷翻译。请先手动复制文字，再在翻译页点击“粘贴”。"
                 )
             case .clipboardRestoreFailed:
                 payload = .message(
@@ -644,26 +732,26 @@ final class AppModel: ObservableObject {
             succeeded = store.hideIncomingFromPublic(id: item.id)
         }
         notice = succeeded
-            ? "已从课堂共享区移除，原文件不会被删除"
+            ? "已从共享区移除，原文件不会被删除"
             : SharedContentStoreError.persistenceFailed.localizedDescription
     }
 
     func publishIncoming(_ item: SharedItem) {
         let succeeded = store.publishIncoming(id: item.id)
         notice = succeeded
-            ? "已重新加入课堂共享区"
+            ? "已重新加入共享区"
             : SharedContentStoreError.persistenceFailed.localizedDescription
     }
 
     func clearPublicItems() {
         notice = store.clearPublicItems()
-            ? "课堂共享区已清空，接收的原文件仍保留在本机"
+            ? "共享区已清空，接收的原文件仍保留在本机"
             : SharedContentStoreError.persistenceFailed.localizedDescription
     }
 
     func clearInbox() {
         notice = store.clearIncoming(deleteFiles: false)
-            ? "学生上传记录已移出共享区，原文件仍保留在接收箱"
+            ? "传入记录已移出共享区，原文件仍保留在接收箱"
             : SharedContentStoreError.persistenceFailed.localizedDescription
     }
 
@@ -822,7 +910,7 @@ final class AppModel: ObservableObject {
     func shareRecording(_ url: URL) {
         guard url.standardizedFileURL.deletingLastPathComponent()
             == screenRecording.recordingsDirectory.standardizedFileURL else {
-            notice = "只能分享一爪已完成的录屏文件"
+            notice = "只能分享一镜已完成的录屏文件"
             return
         }
         do {
@@ -833,11 +921,11 @@ final class AppModel: ObservableObject {
             }
             let size = Int64(values.fileSize ?? 0)
             guard size <= ScreenRecordingFeatureModel.classroomShareLimitBytes else {
-                notice = "录屏超过 256 MB，当前版本不会把它加入课堂共享"
+                notice = "录屏超过 256 MB，暂不加入局域网共享"
                 return
             }
             _ = try store.addSharedFile(at: url)
-            notice = "录屏已加入课堂共享区"
+            notice = "录屏已加入共享区"
         } catch {
             notice = "无法分享录屏：\(error.localizedDescription)"
         }
@@ -846,7 +934,7 @@ final class AppModel: ObservableObject {
     func recordingWasDeleted(_ url: URL) {
         let removedShares = store.removeOutgoingFiles(at: url)
         notice = removedShares > 0
-            ? "录屏文件已删除，并已从课堂共享区移除"
+            ? "录屏文件已删除，并已从共享区移除"
             : "录屏文件已从本机删除"
     }
 
@@ -893,11 +981,11 @@ final class AppModel: ObservableObject {
         case .delayedScreen:
             notice = "5 秒后截取鼠标所在屏幕，可在倒计时窗口中取消"
         case .framedScreen:
-            notice = "3 秒后截取整屏并加入一爪 Mac 外框"
+            notice = "3 秒后截取整屏并加入 Mac 外框"
         case .multiWindow:
             notice = "请在系统选择器中勾选要合成的多个窗口"
         case .scrolling:
-            notice = "一爪将暂时隐藏；只框选可滚动内容，随后在蓝框内平稳滚动"
+            notice = "一镜将暂时隐藏；只框选可滚动内容，随后在蓝框内平稳滚动"
         case .region, .window, .screen:
             // Do not clear the previous toast here. Even a real non-nil→nil
             // assignment invalidates the retained main scene and can restart
@@ -942,7 +1030,7 @@ final class AppModel: ObservableObject {
                 notice = "已取消截图"
             } catch ScreenshotServiceError.permissionDenied {
                 setScreenCapturePermission(false)
-                notice = "截图权限尚未生效。若刚刚已允许，请完全退出并重新打开一爪；否则请在系统设置中开启"
+                notice = "截图权限尚未生效。若刚刚已允许，请完全退出并重新打开一镜；否则请在系统设置中开启"
             } catch {
                 notice = "截图失败：\(error.localizedDescription)"
             }
@@ -1057,7 +1145,7 @@ final class AppModel: ObservableObject {
                 try? FileManager.default.removeItem(at: destination)
                 throw error
             }
-            notice = "编辑后的截图已加入课堂共享区"
+            notice = "编辑后的截图已加入共享区"
         } catch {
             throw error
         }
@@ -1121,7 +1209,7 @@ final class AppModel: ObservableObject {
             } else {
                 switch requestResult {
                 case .contentAvailable:
-                    notice = "已允许截图权限，请完全退出并重新打开一爪后再截图"
+                    notice = "已允许截图权限，请完全退出并重新打开一镜后再截图"
                 case .userDeclined:
                     presentScreenCaptureSettingsGuidance()
                 case .failed(let message):
@@ -1132,17 +1220,24 @@ final class AppModel: ObservableObject {
     }
 
     private func presentScreenCaptureSettingsGuidance() {
-        notice = "请在系统设置的录屏权限页开启一爪，完成后完全退出并重新打开 App"
+        notice = "请在上方卡片开启屏幕录制权限，授权后点击「立即重启生效」"
+        selectedDestination = .screenshot
+        presentMainWindow()
         NSApp.activate(ignoringOtherApps: true)
+    }
 
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = "需要在系统设置中开启截图权限"
-        alert.informativeText = "macOS 尚未授予一爪截图权限。如果刚才没有出现授权框，或你之前选择过“不允许”，请在列表中开启它。列表里没有一爪时，请点“+”并选择：\n\(Bundle.main.bundleURL.path)\n\n开启后，请完全退出并重新打开一爪。"
-        alert.addButton(withTitle: "打开系统设置")
-        alert.addButton(withTitle: "稍后")
-        if alert.runModal() == .alertFirstButtonReturn {
-            openScreenCaptureSettings()
+    func relaunchAppForPermissions() {
+        let wasRunning = isServerRunning
+        guard AppRelauncher.relaunchCurrentApp(
+            defaults: defaults,
+            onBeforeTerminate: { [weak self] in
+                if wasRunning {
+                    self?.stopServer()
+                }
+            }
+        ) else {
+            notice = "当前不是从 .app 启动，请手动退出并重新打开\(ApplicationBrand.displayName)"
+            return
         }
     }
 
@@ -1168,6 +1263,7 @@ final class AppModel: ObservableObject {
 
     private static let globalToolShortcutsDefaultsKey = "globalToolShortcuts.v1"
     private static let legacyScreenshotShortcutsDefaultsKey = "globalScreenshotShortcuts.v1"
+    private static let autoStartServerDefaultsKey = "onepane.autoStartServerOnLaunch.v1"
 
     private static func loadGlobalShortcuts() -> GlobalShortcutLoadResult {
         if let data = UserDefaults.standard.data(forKey: globalToolShortcutsDefaultsKey),
@@ -1229,8 +1325,24 @@ final class AppModel: ObservableObject {
         _ shortcuts: [GlobalShortcutCommand: GlobalShortcut],
         shouldPersist: Bool
     ) -> GlobalShortcutLoadResult? {
+        var upgraded = shortcuts
+        var needsPersist = shouldPersist
+        // Existing v1 users won't have `.toggleFlashBar` persisted yet; assign
+        // `⌥ Space` (or the first non-conflicting fallback) automatically while
+        // preserving every custom binding they already configured.
+        if upgraded[.toggleFlashBar] == nil {
+            let candidates = [GlobalShortcutCommand.defaultGlobalShortcuts[.toggleFlashBar]].compactMap { $0 }
+                + safeShortcutMigrationCandidates
+            if let fallback = candidates.first(where: { candidate in
+                candidate.isValid && upgraded.values.allSatisfy { !$0.conflicts(with: candidate) }
+            }) {
+                upgraded[.toggleFlashBar] = fallback
+                needsPersist = true
+            }
+        }
+
         guard let migration = GlobalShortcutCommand.migratingUnsafeCommandOnlyBindings(
-            shortcuts,
+            upgraded,
             requiredCommands: GlobalShortcutCommand.requiredGlobalShortcutCommands,
             fallbackCandidates: safeShortcutMigrationCandidates
         ), GlobalHotKeyManager.validate(shortcuts: migration.shortcuts).isEmpty else {
@@ -1241,7 +1353,7 @@ final class AppModel: ObservableObject {
             return GlobalShortcutLoadResult(
                 shortcuts: migration.shortcuts,
                 migrationNotice: nil,
-                shouldPersist: shouldPersist
+                shouldPersist: needsPersist
             )
         }
 
@@ -1302,7 +1414,7 @@ final class AppModel: ObservableObject {
             .sorted()
             .map(String.init)
             .joined(separator: ", ")
-        return "快捷键 \(labels) 无法启用，可能已被另一个一爪、macOS 或其他应用占用（错误码 \(codes)）"
+        return "快捷键 \(labels) 无法启用，可能已被另一个一镜、macOS 或其他应用占用（错误码 \(codes)）"
     }
 
     private static func inactiveShortcutSetMessage(
@@ -1357,7 +1469,7 @@ final class AppModel: ObservableObject {
     private static func loadWebResources() -> (index: Data, assets: [String: StaticWebAsset]) {
         let index = Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: "Web")
             .flatMap { try? Data(contentsOf: $0) }
-            ?? Data("<!doctype html><meta charset=\"utf-8\"><h1>一爪</h1>".utf8)
+            ?? Data("<!doctype html><meta charset=\"utf-8\"><h1>一镜</h1>".utf8)
 
         var assets: [String: StaticWebAsset] = [:]
         if let cssURL = Bundle.module.url(forResource: "app", withExtension: "css", subdirectory: "Web"),
@@ -1436,7 +1548,7 @@ private enum GlobalShortcutSettingsError: LocalizedError {
              .rollbackFailed(let message):
             return message
         case .unavailable:
-            return "全局快捷键服务暂时不可用，请重新打开一爪后再试"
+            return "全局快捷键服务暂时不可用，请重新打开一镜后再试"
         }
     }
 }

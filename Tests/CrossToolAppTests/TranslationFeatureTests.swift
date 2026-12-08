@@ -165,3 +165,37 @@ import Testing
     #expect(model.feedback == nil)
     #expect(loadCount == 2)
 }
+
+@available(macOS 15.0, *)
+@MainActor
+@Test func typingChineseOrEnglishAutoSwitchesBidirectionalTargetWhileRespectingCustomLanguages() async throws {
+    let suiteName = "translation-auto-zh-en-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let zh = Locale.Language(identifier: "zh-Hans")
+    let en = Locale.Language(identifier: "en")
+    let ja = Locale.Language(identifier: "ja")
+
+    let model = TranslationFeatureModel(
+        defaults: defaults,
+        supportedLanguageLoader: { [zh, en, ja] },
+        pairAvailabilityLoader: { _, _ in .supported }
+    )
+    await model.loadSupportedLanguagesIfNeeded()
+
+    // Typing Chinese automatically sets target to English
+    model.updateInput("一镜到底")
+    #expect(model.detectedSourceLanguage?.isEquivalent(to: zh) == true)
+    #expect(model.targetLanguage?.isEquivalent(to: en) == true)
+
+    // Typing English automatically flips target to Simplified Chinese
+    model.updateInput("ephemeral")
+    #expect(model.detectedSourceLanguage?.isEquivalent(to: en) == true)
+    #expect(model.targetLanguage?.isEquivalent(to: zh) == true)
+
+    // Explicit Japanese target is preserved and not overridden
+    model.selectTargetLanguage(ja)
+    model.updateInput("hello world")
+    #expect(model.targetLanguage?.isEquivalent(to: ja) == true)
+}

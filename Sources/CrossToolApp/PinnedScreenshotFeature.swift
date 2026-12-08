@@ -452,7 +452,7 @@ final class PinnedScreenshotPanel: NSPanel {
             defer: false
         )
 
-        title = "固定截图 — 一爪"
+        title = "固定截图 — \(ApplicationBrand.displayName)"
         isReleasedWhenClosed = false
         isFloatingPanel = true
         // Clicking a nonactivating pin should make only that panel the

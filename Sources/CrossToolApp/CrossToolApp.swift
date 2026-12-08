@@ -46,10 +46,14 @@ enum MenuBarStatusState: Equatable {
         systemImageName(recordingPulseIsFilled: true)
     }
 
+    var usesCustomPaneGlyph: Bool {
+        self != .recording
+    }
+
     func systemImageName(recordingPulseIsFilled: Bool) -> String {
         switch self {
         case .idle, .sharing:
-            "cat.fill"
+            "onepane.menubar.pane"
         case .recording:
             recordingPulseIsFilled ? "record.circle.fill" : "record.circle"
         }
@@ -139,20 +143,64 @@ private struct MenuBarStatusLabel: View {
     }
 }
 
+enum MenuBarStatusIconRenderer {
+    /// Signature 一镜 (OnePane) "方镜斜光" 18pt monochrome template icon for the macOS menu bar.
+    static let paneTemplateImage: NSImage = makePaneTemplateImage()
+
+    private static func makePaneTemplateImage() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: true) { _ in
+            NSColor.black.setStroke()
+
+            // Outer rounded-square optical pane
+            let frameRect = NSRect(x: 2.4, y: 2.4, width: 13.2, height: 13.2)
+            let framePath = NSBezierPath(roundedRect: frameRect, xRadius: 3.8, yRadius: 3.8)
+            framePath.lineWidth = 1.65
+            framePath.stroke()
+
+            // Primary diagonal mirror glint
+            let glintPrimary = NSBezierPath()
+            glintPrimary.move(to: NSPoint(x: 5.4, y: 10.6))
+            glintPrimary.line(to: NSPoint(x: 10.6, y: 5.4))
+            glintPrimary.lineWidth = 1.55
+            glintPrimary.lineCapStyle = .round
+            glintPrimary.stroke()
+
+            // Secondary parallel diagonal mirror glint
+            let glintSecondary = NSBezierPath()
+            glintSecondary.move(to: NSPoint(x: 8.6, y: 12.2))
+            glintSecondary.line(to: NSPoint(x: 12.2, y: 8.6))
+            glintSecondary.lineWidth = 1.45
+            glintSecondary.lineCapStyle = .round
+            glintSecondary.stroke()
+
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
 private struct MenuBarStatusGlyph: View {
     let state: MenuBarStatusState
     let recordingPulseIsFilled: Bool
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Image(
-                systemName: state.systemImageName(
-                    recordingPulseIsFilled: recordingPulseIsFilled
+            if state.usesCustomPaneGlyph {
+                Image(nsImage: MenuBarStatusIconRenderer.paneTemplateImage)
+                    .renderingMode(.template)
+                    .frame(width: 18, height: 18)
+            } else {
+                Image(
+                    systemName: state.systemImageName(
+                        recordingPulseIsFilled: recordingPulseIsFilled
+                    )
                 )
-            )
                 .font(.system(size: 15, weight: .semibold))
                 .symbolRenderingMode(.monochrome)
                 .frame(width: 17, height: 17)
+            }
 
             if let badge = state.badge {
                 MenuBarStatusBadgeGlyph(badge: badge)
@@ -228,9 +276,15 @@ final class MainWindowPresenter: ObservableObject {
         let hostingController = NSHostingController(rootView: rootView)
         let window = OnePawMainWindow(contentViewController: hostingController)
         window.title = ApplicationBrand.displayName
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 1_180, height: 780))
-        window.contentMinSize = NSSize(width: 1_000, height: 620)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        window.isMovableByWindowBackground = false
+        window.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.075, blue: 0.065, alpha: 1.0)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 980, height: 740))
+        window.contentMinSize = NSSize(width: 860, height: 640)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.tabbingMode = .disallowed

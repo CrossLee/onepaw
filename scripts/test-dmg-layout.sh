@@ -54,13 +54,13 @@ DPI_HEIGHT="$(/usr/bin/sips -g dpiHeight "$BACKGROUND" 2>/dev/null | /usr/bin/aw
 [[ "$WIDTH" == 1586 && "$HEIGHT" == 992 ]] || fail "DMG background is not 1586x992"
 [[ "$DPI_WIDTH" == 144.000 && "$DPI_HEIGHT" == 144.000 ]] || fail "DMG background is not 144 dpi"
 
-/bin/mkdir -p "$ROOT_DIR/.background" "$ROOT_DIR/一爪.app" "$MOUNT_DIR"
+/bin/mkdir -p "$ROOT_DIR/.background" "$ROOT_DIR/一镜.app" "$MOUNT_DIR"
 /bin/cp -X "$BACKGROUND" "$ROOT_DIR/.background/DMGBackground.png"
 /bin/ln -s /Applications "$ROOT_DIR/Applications"
 
 /usr/bin/hdiutil create \
     -quiet \
-    -volname 一爪 \
+    -volname 一镜 \
     -fs HFS+ \
     -nospotlight \
     -srcfolder "$ROOT_DIR" \
@@ -108,7 +108,7 @@ MOUNTED=true
     "$FINAL_DMG" >/dev/null
 
 ROOT_ENTRIES="$(/usr/bin/find "$MOUNT_DIR" -mindepth 1 -maxdepth 1 -exec /usr/bin/basename {} \; | LC_ALL=C /usr/bin/sort)"
-EXPECTED_ROOT_ENTRIES="$(/usr/bin/printf '%s\n' '.DS_Store' '.background' 'Applications' '一爪.app' | LC_ALL=C /usr/bin/sort)"
+EXPECTED_ROOT_ENTRIES="$(/usr/bin/printf '%s\n' '.DS_Store' '.background' 'Applications' '一镜.app' | LC_ALL=C /usr/bin/sort)"
 [[ "$ROOT_ENTRIES" == "$EXPECTED_ROOT_ENTRIES" ]] \
     || fail "fixture DMG contains unexpected root entries: $ROOT_ENTRIES"
 [[ "$(/usr/bin/readlink "$MOUNT_DIR/Applications")" == /Applications ]] \
@@ -120,7 +120,7 @@ MOUNTED=false
 
 /usr/bin/printf '%s\n' \
     "PASS headless DMG layout fixture" \
-    "Window: 793x496; icons: 一爪.app 215,275 -> Applications 578,275" \
-    "Root: .DS_Store, .background, Applications, 一爪.app" \
+    "Window: 793x496; icons: 一镜.app 215,275 -> Applications 578,275" \
+    "Root: .DS_Store, .background, Applications, 一镜.app" \
     > "$TEST_DIR/summary.txt"
 /bin/cat "$TEST_DIR/summary.txt"

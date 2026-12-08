@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ScreenshotEditorView: View {
     @ObservedObject var model: ScreenshotEditorViewModel
+    @State private var showsOCRInspector = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -11,40 +12,40 @@ struct ScreenshotEditorView: View {
             Divider()
             HStack(spacing: 0) {
                 ScreenshotEditorCanvas(model: model)
-                Divider()
-                textRecognitionInspector
-                    .frame(width: 300)
+                if showsOCRInspector {
+                    Divider()
+                    textRecognitionInspector
+                        .frame(width: 280)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
+            .animation(.easeOut(duration: 0.16), value: showsOCRInspector)
             Divider()
             footer
         }
-        .frame(minWidth: 880, minHeight: 580)
+        .frame(minWidth: 820, minHeight: 560)
         .background(Color(nsColor: .windowBackgroundColor))
-        .task {
-            model.startAutomaticTextRecognition()
-        }
     }
 
     private var textRecognitionInspector: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "text.viewfinder")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.crossToolAccent)
-                Text("自动 OCR")
+                Text("文字识别")
                     .font(.headline)
                 Spacer()
-                Text("本机")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.crossToolAccent)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.crossToolAccent.opacity(0.12), in: Capsule())
+                Button {
+                    showsOCRInspector = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("收起文字识别侧栏")
             }
-
-            Text("由 Mac 在本机识别原图，不上传截图")
-                .font(.caption)
-                .foregroundStyle(.secondary)
 
             Group {
                 switch model.textRecognitionState {
@@ -159,6 +160,17 @@ struct ScreenshotEditorView: View {
                 Spacer(minLength: 10)
 
                 HStack(spacing: 4) {
+                    Button {
+                        showsOCRInspector.toggle()
+                        if showsOCRInspector {
+                            model.startAutomaticTextRecognition()
+                        }
+                    } label: {
+                        Label("提取文字", systemImage: "text.viewfinder")
+                    }
+                    .tint(showsOCRInspector ? .crossToolAccent : nil)
+                    .help("识别并提取截图中的文字")
+
                     Button {
                         model.undo()
                     } label: {
@@ -313,7 +325,7 @@ struct ScreenshotEditorView: View {
             }
             .keyboardShortcut("s", modifiers: .command)
 
-            Button("加入课堂共享", systemImage: "person.2.fill") {
+            Button("加入共享", systemImage: "dot.radiowaves.left.and.right") {
                 model.addToShare()
             }
             .buttonStyle(.borderedProminent)

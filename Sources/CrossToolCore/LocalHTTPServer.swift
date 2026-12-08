@@ -21,6 +21,8 @@ public final class LocalHTTPServer: @unchecked Sendable {
     private let maximumPortAttempts: Int
     private let maximumRequestBytes = SharedContentStore.maximumUploadBytes + 2 * 1_048_576
     private let maximumHeaderBytes = 64 * 1024
+    private let uploadSpillThresholdBytes = 1_048_576
+    private let streamChunkBytes = 128 * 1024
 
     public init(router: HTTPRouter, port: UInt16 = 5421, maximumPortAttempts: Int = 10) {
         self.router = router
@@ -115,6 +117,41 @@ public final class LocalHTTPServer: @unchecked Sendable {
         receive(on: connection, buffer: Data())
     }
 
+    private final class SpilledRequestBody {
+        let headerData: Data
+        let expectedBodyLength: Int
+        let tempURL: URL
+        let handle: FileHandle
+        var writtenBytes: Int = 0
+
+        init(headerData: Data, expectedBodyLength: Int) throws {
+            self.headerData = headerData
+            self.expectedBodyLength = expectedBodyLength
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("onepane-http-body-\(UUID().uuidString).tmp")
+            let fd = open(url.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else {
+                throw POSIXError(.EIO)
+            }
+            self.tempURL = url
+            self.handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        }
+
+        func append(_ slice: Data.SubSequence) throws {
+            let remaining = expectedBodyLength - writtenBytes
+            guard remaining > 0 else { return }
+            let toWriteCount = min(remaining, slice.count)
+            let endIdx = slice.index(slice.startIndex, offsetBy: toWriteCount)
+            try handle.write(contentsOf: slice[slice.startIndex..<endIdx])
+            writtenBytes += toWriteCount
+        }
+
+        func cleanup() {
+            try? handle.close()
+            try? FileManager.default.removeItem(at: tempURL)
+        }
+    }
+
     private func receive(on connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else {
@@ -130,8 +167,10 @@ public final class LocalHTTPServer: @unchecked Sendable {
                 self.send(.text("请求内容过大", statusCode: 413), on: connection)
                 return
             }
-            if let headerEnd = updatedBuffer.range(of: Data("\r\n\r\n".utf8))?.lowerBound {
-                if headerEnd > self.maximumHeaderBytes {
+            let headerTerminator = Data("\r\n\r\n".utf8)
+            let headerRange = updatedBuffer.range(of: headerTerminator)
+            if let headerRange {
+                if headerRange.lowerBound > self.maximumHeaderBytes {
                     self.send(.text("请求头过大", statusCode: 413), on: connection)
                     return
                 }
@@ -141,14 +180,42 @@ public final class LocalHTTPServer: @unchecked Sendable {
             }
 
             do {
-                if let expectedLength = try HTTPRequestParser.expectedRequestLength(in: updatedBuffer),
-                   updatedBuffer.count >= expectedLength {
-                    let request = try HTTPRequestParser.parse(
-                        updatedBuffer,
-                        remoteAddress: self.remoteAddress(for: connection)
-                    )
-                    self.send(self.router.handle(request), on: connection)
-                    return
+                if let expectedLength = try HTTPRequestParser.expectedRequestLength(in: updatedBuffer) {
+                    if expectedLength > self.maximumRequestBytes {
+                        self.send(.text("请求内容过大", statusCode: 413), on: connection)
+                        return
+                    }
+                    if updatedBuffer.count >= expectedLength {
+                        let request = try HTTPRequestParser.parse(
+                            updatedBuffer,
+                            remoteAddress: self.remoteAddress(for: connection)
+                        )
+                        self.send(self.router.handle(request), on: connection)
+                        return
+                    }
+                    // Spill large uploads (>1 MB) directly to a 0600 temp file
+                    // instead of growing a multi-hundred-MB Data buffer in RAM.
+                    if let headerRange {
+                        let expectedBodyLength = expectedLength - headerRange.upperBound
+                        if expectedBodyLength > self.uploadSpillThresholdBytes {
+                            let spilled = try SpilledRequestBody(
+                                headerData: Data(updatedBuffer[..<headerRange.upperBound]),
+                                expectedBodyLength: expectedBodyLength
+                            )
+                            try spilled.append(updatedBuffer[headerRange.upperBound...])
+                            if spilled.writtenBytes >= spilled.expectedBodyLength {
+                                self.finishSpilledRequest(spilled, on: connection)
+                                return
+                            }
+                            if isComplete || error != nil {
+                                spilled.cleanup()
+                                self.send(.text("请求不完整", statusCode: 400), on: connection)
+                                return
+                            }
+                            self.receiveSpilled(on: connection, spilled: spilled)
+                            return
+                        }
+                    }
                 }
             } catch {
                 self.send(.text(error.localizedDescription, statusCode: 400), on: connection)
@@ -163,16 +230,121 @@ public final class LocalHTTPServer: @unchecked Sendable {
         }
     }
 
-    private func send(_ response: HTTPResponse, on connection: NWConnection) {
-        connection.send(content: response.serializedHead(), completion: .contentProcessed { headerError in
-            guard headerError == nil else {
+    private func receiveSpilled(on connection: NWConnection, spilled: SpilledRequestBody) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                spilled.cleanup()
                 connection.cancel()
+                return
+            }
+
+            if let data, !data.isEmpty {
+                do {
+                    try spilled.append(data[...])
+                } catch {
+                    spilled.cleanup()
+                    self.send(.text("写入临时文件失败", statusCode: 500), on: connection)
+                    return
+                }
+            }
+
+            if spilled.writtenBytes >= spilled.expectedBodyLength {
+                self.finishSpilledRequest(spilled, on: connection)
+                return
+            }
+
+            if isComplete || error != nil {
+                spilled.cleanup()
+                self.send(.text("请求不完整", statusCode: 400), on: connection)
+                return
+            }
+
+            self.receiveSpilled(on: connection, spilled: spilled)
+        }
+    }
+
+    private func finishSpilledRequest(_ spilled: SpilledRequestBody, on connection: NWConnection) {
+        defer { spilled.cleanup() }
+        do {
+            try spilled.handle.close()
+            let mappedBody = try Data(contentsOf: spilled.tempURL, options: .alwaysMapped)
+            let request = try HTTPRequestParser.parse(
+                headerData: spilled.headerData,
+                body: mappedBody,
+                remoteAddress: self.remoteAddress(for: connection)
+            )
+            let response = self.router.handle(request)
+            self.send(response, on: connection)
+        } catch {
+            self.send(.text(error.localizedDescription, statusCode: 400), on: connection)
+        }
+    }
+
+    private func send(_ response: HTTPResponse, on connection: NWConnection) {
+        connection.send(content: response.serializedHead(), completion: .contentProcessed { [weak self] headerError in
+            guard let self, headerError == nil else {
+                try? response.fileStream?.fileHandle.close()
+                connection.cancel()
+                return
+            }
+            if let stream = response.fileStream {
+                do {
+                    if stream.offset > 0 {
+                        try stream.fileHandle.seek(toOffset: stream.offset)
+                    }
+                    self.sendNextStreamChunk(
+                        handle: stream.fileHandle,
+                        remaining: stream.length,
+                        on: connection
+                    )
+                } catch {
+                    try? stream.fileHandle.close()
+                    connection.cancel()
+                }
                 return
             }
             connection.send(content: response.body, completion: .contentProcessed { _ in
                 connection.cancel()
             })
         })
+    }
+
+    private func sendNextStreamChunk(
+        handle: FileHandle,
+        remaining: UInt64,
+        on connection: NWConnection
+    ) {
+        guard remaining > 0 else {
+            try? handle.close()
+            connection.cancel()
+            return
+        }
+        let toRead = Int(min(UInt64(streamChunkBytes), remaining))
+        do {
+            guard let chunk = try handle.read(upToCount: toRead), !chunk.isEmpty else {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+            let nextRemaining = remaining >= UInt64(chunk.count)
+                ? remaining - UInt64(chunk.count)
+                : 0
+            connection.send(content: chunk, completion: .contentProcessed { [weak self] sendError in
+                guard let self, sendError == nil else {
+                    try? handle.close()
+                    connection.cancel()
+                    return
+                }
+                self.sendNextStreamChunk(
+                    handle: handle,
+                    remaining: nextRemaining,
+                    on: connection
+                )
+            })
+        } catch {
+            try? handle.close()
+            connection.cancel()
+        }
     }
 
     private func remoteAddress(for connection: NWConnection) -> String? {

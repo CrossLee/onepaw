@@ -10,7 +10,7 @@ from ds_store import DSStore
 from mac_alias import Alias
 
 
-APP_NAME = "一爪.app"
+APP_NAME = "一镜.app"
 APPLICATIONS_NAME = "Applications"
 BACKGROUND_RELATIVE_PATH = Path(".background") / "DMGBackground.png"
 WINDOW_BOUNDS = "{{120, 100}, {793, 496}}"
@@ -78,7 +78,7 @@ def write_layout(volume: Path) -> None:
     alias = Alias.for_file(str(background))
     # Keep build-machine usernames and staging paths out of the published DMG.
     # Finder resolves the target by volume identity and the volume-relative path.
-    alias.volume.posix_path = "/Volumes/一爪"
+    alias.volume.posix_path = "/Volumes/一镜"
     background_alias = alias.to_bytes()
     with DSStore.open(str(ds_store_path), "w+") as store:
         store["."]["vSrn"] = ("long", 1)
@@ -117,11 +117,11 @@ def verify_layout(volume: Path) -> None:
         raise ValueError("Finder background alias is missing")
 
     decoded_alias = Alias.from_bytes(background_alias)
-    if decoded_alias.volume.name != "一爪":
+    if decoded_alias.volume.name != "一镜":
         raise ValueError(
             f"Finder background alias has an unexpected volume: {decoded_alias.volume.name!r}"
         )
-    if decoded_alias.volume.posix_path != "/Volumes/一爪":
+    if decoded_alias.volume.posix_path != "/Volumes/一镜":
         raise ValueError(
             "Finder background alias has a noncanonical mount path: "
             f"{decoded_alias.volume.posix_path!r}"

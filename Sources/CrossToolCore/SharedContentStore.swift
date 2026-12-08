@@ -23,7 +23,7 @@ public enum SharedContentStoreError: LocalizedError, Equatable {
         case .itemNotFound:
             return "共享内容不存在或已经移除"
         case .storageInUse:
-            return "另一份一爪正在使用共享记录"
+            return "另一份一镜正在使用共享记录"
         case .persistenceFailed:
             return "无法保存共享记录，请检查磁盘空间和文件权限"
         }
@@ -298,7 +298,16 @@ public final class SharedContentStore: @unchecked Sendable {
     }
 
     func stageReceivedFile(data: Data, filename: String) throws -> StagedIncomingFile {
-        guard data.count <= Self.maximumUploadBytes else {
+        try stageReceivedFile(from: data, range: data.startIndex..<data.endIndex, filename: filename)
+    }
+
+    func stageReceivedFile(
+        from source: Data,
+        range: Range<Data.Index>,
+        filename: String
+    ) throws -> StagedIncomingFile {
+        let byteCount = source.distance(from: range.lowerBound, to: range.upperBound)
+        guard byteCount <= Self.maximumUploadBytes else {
             throw SharedContentStoreError.fileTooLarge
         }
 
@@ -314,12 +323,36 @@ public final class SharedContentStore: @unchecked Sendable {
                 at: stagingDirectory,
                 withIntermediateDirectories: true
             )
-            try data.write(to: temporaryURL, options: .atomic)
+            let fd = open(
+                temporaryURL.path,
+                O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                0o600
+            )
+            guard fd >= 0 else {
+                throw SharedContentStoreError.persistenceFailed
+            }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            do {
+                let chunkSize = 256 * 1024
+                var cursor = range.lowerBound
+                while cursor < range.upperBound {
+                    let remaining = source.distance(from: cursor, to: range.upperBound)
+                    let step = min(chunkSize, remaining)
+                    let next = source.index(cursor, offsetBy: step)
+                    try handle.write(contentsOf: source[cursor..<next])
+                    cursor = next
+                }
+                try handle.close()
+            } catch {
+                try? handle.close()
+                try? FileManager.default.removeItem(at: temporaryURL)
+                throw error
+            }
         }
         return StagedIncomingFile(
             temporaryURL: temporaryURL,
             filename: safeName,
-            byteCount: Int64(data.count)
+            byteCount: Int64(byteCount)
         )
     }
 
@@ -430,10 +463,11 @@ public final class SharedContentStore: @unchecked Sendable {
         return item
     }
 
-    /// Opens the selected file without following a last-component symlink.
-    /// Incoming files are opened relative to the already-open Inbox directory,
-    /// so replacing a path between validation and reading cannot escape it.
-    public func readPublicFile(id: UUID) throws -> (item: SharedItem, data: Data) {
+    /// Opens the selected file without following a last-component symlink and
+    /// returns the validated `FileHandle` + exact byte length for streaming I/O.
+    public func openPublicFileForStreaming(
+        id: UUID
+    ) throws -> (item: SharedItem, handle: FileHandle, size: UInt64) {
         guard let item = logicalPublicItem(id: id), let fileURL = item.fileURL else {
             throw SharedContentStoreError.itemNotFound
         }
@@ -467,8 +501,17 @@ public final class SharedContentStore: @unchecked Sendable {
         }
 
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        return (item, handle, UInt64(status.st_size))
+    }
+
+    /// Opens the selected file without following a last-component symlink.
+    /// Incoming files are opened relative to the already-open Inbox directory,
+    /// so replacing a path between validation and reading cannot escape it.
+    public func readPublicFile(id: UUID) throws -> (item: SharedItem, data: Data) {
+        let opened = try openPublicFileForStreaming(id: id)
+        let handle = opened.handle
         var data = Data()
-        data.reserveCapacity(Int(status.st_size))
+        data.reserveCapacity(Int(opened.size))
         while data.count <= Self.maximumUploadBytes {
             let remaining = Self.maximumUploadBytes + 1 - data.count
             let chunkSize = min(1_048_576, remaining)
@@ -478,10 +521,10 @@ public final class SharedContentStore: @unchecked Sendable {
             data.append(chunk)
         }
         guard data.count <= Self.maximumUploadBytes,
-              logicalPublicItem(id: id)?.fileURL == fileURL else {
+              logicalPublicItem(id: id)?.fileURL == opened.item.fileURL else {
             throw SharedContentStoreError.itemNotFound
         }
-        return (item, data)
+        return (opened.item, data)
     }
 
     private func logicalPublicItem(id: UUID) -> SharedItem? {

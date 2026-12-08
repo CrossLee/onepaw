@@ -71,6 +71,56 @@ public enum HTTPRequestParser {
         )
     }
 
+    /// Parses headers from `headerData` (which may end at `\r\n\r\n`) and
+    /// attaches an externally prepared `body` (such as an mmap'd spill file)
+    /// without copying body bytes.
+    public static func parse(
+        headerData: Data,
+        body: Data,
+        remoteAddress: String? = nil
+    ) throws -> HTTPRequest {
+        let headerBytes: Data.SubSequence
+        if let headerRange = headerData.range(of: headerTerminator) {
+            headerBytes = headerData[..<headerRange.lowerBound]
+        } else {
+            headerBytes = headerData[...]
+        }
+        guard let headerString = String(data: headerBytes, encoding: .utf8) else {
+            throw HTTPParseError.malformedRequest
+        }
+        let lines = headerString.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else {
+            throw HTTPParseError.malformedRequest
+        }
+        let requestParts = requestLine.split(separator: " ", maxSplits: 2).map(String.init)
+        guard requestParts.count == 3 else {
+            throw HTTPParseError.malformedRequest
+        }
+        let method = requestParts[0].uppercased()
+        let target = requestParts[1]
+        guard target.utf8.count <= 4 * 1024 else {
+            throw HTTPParseError.malformedRequest
+        }
+        guard let components = URLComponents(string: target) else {
+            throw HTTPParseError.malformedRequest
+        }
+        let path = components.percentEncodedPath.removingPercentEncoding ?? components.path
+        var query: [String: String] = [:]
+        for item in components.queryItems ?? [] {
+            query[item.name] = item.value ?? ""
+        }
+        let headers = parseHeaderLines(headerString)
+        return HTTPRequest(
+            method: method,
+            target: target,
+            path: path,
+            query: query,
+            headers: headers,
+            body: body,
+            remoteAddress: remoteAddress
+        )
+    }
+
     private static func parseHeaderLines(_ headerString: String) -> [String: String] {
         var headers: [String: String] = [:]
         for line in headerString.components(separatedBy: "\r\n").dropFirst() {

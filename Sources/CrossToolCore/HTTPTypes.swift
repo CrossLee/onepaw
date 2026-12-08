@@ -28,15 +28,36 @@ public struct HTTPRequest: Sendable {
     }
 }
 
+/// Streams a file range directly from an already-validated file handle in
+/// bounded chunks instead of buffering large files in heap RAM.
+public final class HTTPResponseFileStream: @unchecked Sendable {
+    public let fileHandle: FileHandle
+    public let offset: UInt64
+    public let length: UInt64
+
+    public init(fileHandle: FileHandle, offset: UInt64, length: UInt64) {
+        self.fileHandle = fileHandle
+        self.offset = offset
+        self.length = length
+    }
+}
+
 public struct HTTPResponse: Sendable {
     public let statusCode: Int
     public var headers: [String: String]
     public let body: Data
+    public let fileStream: HTTPResponseFileStream?
 
-    public init(statusCode: Int, headers: [String: String] = [:], body: Data = Data()) {
+    public init(
+        statusCode: Int,
+        headers: [String: String] = [:],
+        body: Data = Data(),
+        fileStream: HTTPResponseFileStream? = nil
+    ) {
         self.statusCode = statusCode
         self.headers = headers
         self.body = body
+        self.fileStream = fileStream
     }
 
     public static func text(
@@ -64,7 +85,8 @@ public struct HTTPResponse: Sendable {
 
     public func serializedHead() -> Data {
         var allHeaders = headers
-        allHeaders["Content-Length"] = String(body.count)
+        let contentLength = fileStream?.length ?? UInt64(body.count)
+        allHeaders["Content-Length"] = String(contentLength)
         allHeaders["Connection"] = "close"
         allHeaders["Cache-Control"] = allHeaders["Cache-Control"] ?? "no-store"
         allHeaders["X-Content-Type-Options"] = "nosniff"

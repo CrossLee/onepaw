@@ -5,7 +5,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-ICON_ARTWORK="$PROJECT_DIR/Resources/Brand/OnePaw-AppIcon.png"
+ICON_ARTWORK="$PROJECT_DIR/Resources/Brand/OnePane-AppIcon.png"
 ICON_OUTPUT="$PROJECT_DIR/Resources/AppIcon.icns"
 
 [[ -f "$ICON_ARTWORK" ]] || { echo "Missing approved icon: $ICON_ARTWORK" >&2; exit 1; }
@@ -32,4 +32,4 @@ for POINT_SIZE in 16 32 128 256 512; do
     rm "$ICON_STAGING/AppIcon.iconset/icon_${POINT_SIZE}x${POINT_SIZE}.png" \
         "$ICON_STAGING/AppIcon.iconset/icon_${POINT_SIZE}x${POINT_SIZE}@2x.png"
 done
-echo "Packaged approved OnePaw artwork: $ICON_OUTPUT"
+echo "Packaged approved OnePane artwork: $ICON_OUTPUT"

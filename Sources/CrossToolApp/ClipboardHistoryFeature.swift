@@ -34,11 +34,11 @@ enum ClipboardHistoryPasteboardAccessState: Equatable, Sendable {
         case .legacyAllowed, .alwaysAllowed:
             return nil
         case .notRequested:
-            return "首次记录复制内容时，macOS 会询问是否允许一爪读取剪贴板。"
+            return "首次记录复制内容时，macOS 会询问是否允许一镜读取剪贴板。"
         case .askEveryTime:
-            return "macOS 当前设为“每次询问”。一爪已暂停后台读取以避免反复弹窗；请在“隐私与安全性”中改为“始终允许”。"
+            return "macOS 当前设为“每次询问”。一镜已暂停后台读取以避免反复弹窗；请在“隐私与安全性”中改为“始终允许”。"
         case .denied:
-            return "macOS 已禁止一爪读取剪贴板。请在“隐私与安全性”中改为“始终允许”。"
+            return "macOS 已禁止一镜读取剪贴板。请在“隐私与安全性”中改为“始终允许”。"
         }
     }
 
@@ -71,7 +71,11 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
     private var lastSeenChangeCount: Int?
     private var captureRevision: UInt64 = 0
     private var maximumItemCountRevision: UInt64 = 0
-    private var thumbnails: [UUID: NSImage] = [:]
+    private let thumbnailCache: NSCache<NSUUID, NSImage> = {
+        let cache = NSCache<NSUUID, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
 
     init(
         directory: URL,
@@ -123,7 +127,7 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
             await reload()
             while !Task.isCancelled {
                 do {
-                    try await Task.sleep(for: .milliseconds(350))
+                    try await Task.sleep(for: .milliseconds(600))
                 } catch {
                     return
                 }
@@ -290,7 +294,7 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
         guard let store else { return }
         do {
             _ = try await store.delete(id: item.id)
-            thumbnails[item.id] = nil
+            thumbnailCache.removeObject(forKey: item.id as NSUUID)
             await reload()
             lastError = nil
         } catch {
@@ -306,7 +310,7 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
         guard let store else { return }
         do {
             try await store.clear()
-            thumbnails.removeAll()
+            thumbnailCache.removeAllObjects()
             await reload()
             lastError = nil
         } catch {
@@ -316,7 +320,7 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
 
     func thumbnail(for item: ClipboardHistoryItem) async -> NSImage? {
         guard case .image = item.content, let store else { return nil }
-        if let cached = thumbnails[item.id] { return cached }
+        if let cached = thumbnailCache.object(forKey: item.id as NSUUID) { return cached }
         guard let data = try? await store.imageData(for: item.id),
               let decoded = await imageDecoder.decode(data, maximumPixelSize: 192) else {
             return nil
@@ -326,7 +330,7 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
             cgImage: image,
             size: NSSize(width: image.width, height: image.height)
         )
-        thumbnails[item.id] = thumbnail
+        thumbnailCache.setObject(thumbnail, forKey: item.id as NSUUID)
         return thumbnail
     }
 
@@ -349,8 +353,6 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
     func reload() async {
         guard let store else { return }
         let latestItems = await store.snapshot()
-        let retainedIDs = Set(latestItems.map(\.id))
-        thumbnails = thumbnails.filter { retainedIDs.contains($0.key) }
         items = latestItems
     }
 
@@ -583,50 +585,68 @@ struct HistoryPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                PageHeader(
-                    title: "历史记录",
-                    subtitle: "复制内容和课堂分享记录均保存在本机"
-                )
-                Picker("记录类型", selection: $segment) {
-                    ForEach(HistorySegment.allCases) { segment in
-                        Text(segment.rawValue).tag(segment)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-
-                switch segment {
-                case .clipboard:
-                    ClipboardHistoryListContent(model: model.clipboardHistory)
-                case .sharing:
-                    SharingHistoryContent()
-                }
+            VStack(alignment: .leading, spacing: 18) {
+                ClipboardHistoryListContent(model: model.clipboardHistory)
             }
-            .padding(30)
+            .padding(22)
         }
     }
 }
 
 private struct ClipboardHistoryListContent: View {
+    @EnvironmentObject private var appModel: AppModel
     @ObservedObject var model: ClipboardHistoryFeatureModel
     @State private var showingClearConfirmation = false
     @State private var selectedItem: ClipboardHistoryItem?
+    @State private var searchText = ""
+
+    private var filteredItems: [ClipboardHistoryItem] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return model.items }
+        return model.items.filter { item in
+            switch item.content {
+            case .text(let text):
+                return text.lowercased().contains(query)
+            case .image:
+                return "图片 image png".contains(query)
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label {
-                Text("复制记录仅保存在这台 Mac，不会上传或加入课堂共享区。系统标记为私密或临时的内容不会保存；未标记的普通文字仍可能被记录。快捷翻译的临时复制会隔离处理；若第三方 App 超过 5 秒才响应，macOS 无法再可靠区分它与新的手动复制。")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: "lock.shield")
-                    .foregroundStyle(Color.crossToolAccent)
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13))
+                        .foregroundStyle(OnePaneTheme.ink3)
+                    TextField("搜索复制历史…", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(OnePaneTheme.ink3)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(OnePaneTheme.tileFill)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
+                }
+
+                WarmPillBadge(text: "\(filteredItems.count)/\(model.maximumItemCount)")
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.crossToolAccent.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
 
             if let guidance = model.pasteboardAccessState.guidance {
                 HStack(spacing: 12) {
@@ -652,38 +672,45 @@ private struct ClipboardHistoryListContent: View {
             }
 
             ContentSection(
-                title: "最近复制 \(model.items.count)/\(model.maximumItemCount)"
+                title: "最近复制（\(filteredItems.count)）"
             ) {
-                if model.items.isEmpty {
+                if filteredItems.isEmpty {
                     EmptyContentRow(
                         systemImage: model.isEnabled ? "doc.on.clipboard" : "pause.circle",
-                        text: model.isEnabled
-                            ? "复制文字或图片后，会显示在这里"
-                            : "复制记录已停用，可在设置中重新开启"
+                        text: !searchText.isEmpty
+                            ? "没有匹配的记录"
+                            : (model.isEnabled
+                                ? "复制文字或图片后，会显示在这里"
+                                : "复制记录已停用，可在设置中重新开启")
                     )
                 } else {
                     LazyVStack(spacing: 0) {
-                        ForEach(model.items) { item in
+                        ForEach(filteredItems) { item in
                             ClipboardHistoryRow(
                                 item: item,
                                 model: model,
                                 onOpen: { selectedItem = item }
                             )
-                            if item.id != model.items.last?.id { Divider() }
+                            if item.id != filteredItems.last?.id { Divider() }
                         }
                     }
                 }
             }
 
             HStack {
-                Text("最多保留 \(model.maximumItemCount) 条，可在设置中调整。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("最多保留 \(model.maximumItemCount) 条")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(OnePaneTheme.ink3)
                 Spacer()
-                Button("清空复制记录", systemImage: "trash", role: .destructive) {
+                WarmActionButton(
+                    title: "清空复制记录",
+                    systemImage: "trash",
+                    role: .destructive,
+                    isDisabled: model.items.isEmpty,
+                    compact: true
+                ) {
                     showingClearConfirmation = true
                 }
-                .disabled(model.items.isEmpty)
             }
         }
         .confirmationDialog(
@@ -704,13 +731,14 @@ private struct ClipboardHistoryListContent: View {
 }
 
 private struct ClipboardHistoryRow: View {
+    @EnvironmentObject private var appModel: AppModel
     let item: ClipboardHistoryItem
     @ObservedObject var model: ClipboardHistoryFeatureModel
     let onOpen: () -> Void
     @State private var thumbnail: NSImage?
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button(action: onOpen) {
                 HStack(spacing: 14) {
                     preview
@@ -738,21 +766,26 @@ private struct ClipboardHistoryRow: View {
             .accessibilityLabel(detailAccessibilityLabel)
             .accessibilityHint("打开弹窗查看完整内容")
 
-            Button("复制", systemImage: "doc.on.doc") {
-                Task { await model.copy(item) }
+            HStack(spacing: 6) {
+                if case .text(let text) = item.content {
+                    WarmIconButton(systemImage: "character.book.closed", help: "翻译这段文字") {
+                        appModel.presentTextTranslation(with: text)
+                    }
+                    WarmIconButton(systemImage: "dot.radiowaves.left.and.right", help: "加入局域网共享") {
+                        _ = appModel.addText(text)
+                    }
+                }
+
+                WarmIconButton(systemImage: "doc.on.doc", help: "复制回剪贴板") {
+                    Task { await model.copy(item) }
+                }
+                WarmIconButton(systemImage: "trash", isDestructive: true, help: "删除这条记录") {
+                    Task { await model.delete(item) }
+                }
             }
-            .labelStyle(.iconOnly)
-            .help("复制回剪贴板")
-            .accessibilityLabel("复制回剪贴板")
-            Button("删除", systemImage: "trash", role: .destructive) {
-                Task { await model.delete(item) }
-            }
-            .labelStyle(.iconOnly)
-            .help("删除这条记录")
-            .accessibilityLabel("删除这条记录")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .task(id: item.id) {
             thumbnail = await model.thumbnail(for: item)
         }
@@ -888,16 +921,21 @@ private struct ClipboardHistoryDetailSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("复制完整内容", systemImage: "doc.on.doc") {
+                WarmActionButton(
+                    title: "复制完整内容",
+                    systemImage: "doc.on.doc",
+                    role: .primary,
+                    isDisabled: copyButtonIsDisabled
+                ) {
                     Task {
                         await model.copy(item)
                         copyFeedback = model.lastError ?? "已复制到剪贴板"
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(copyButtonIsDisabled)
-                Button("关闭") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                WarmActionButton(title: "关闭", role: .secondary) {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
             }
         }
         .padding(24)

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_BUNDLE_NAME="一爪"
+APP_BUNDLE_NAME="一镜"
 APP_BUNDLE="$PROJECT_DIR/dist/development.noindex/$APP_BUNDLE_NAME.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
@@ -49,7 +49,7 @@ if [[ -z "$RESOURCE_BUNDLE" || ! -d "$RESOURCE_BUNDLE" ]]; then
     exit 1
 fi
 
-if [[ "$APP_BUNDLE" != "$PROJECT_DIR/dist/development.noindex/一爪.app" ]]; then
+if [[ "$APP_BUNDLE" != "$PROJECT_DIR/dist/development.noindex/一镜.app" ]]; then
     echo "拒绝清理意外的 App 路径：$APP_BUNDLE" >&2
     exit 1
 fi

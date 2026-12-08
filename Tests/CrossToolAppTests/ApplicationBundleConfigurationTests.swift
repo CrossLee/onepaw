@@ -8,14 +8,14 @@ struct ApplicationBundleConfigurationTests {
     @Test("Chinese display branding preserves the installed application identity")
     func sourceInfoPlistUsesOnePawBrandWithoutResettingIdentity() throws {
         let info = try sourceInfoPlist()
-        #expect(ApplicationBrand.displayName == "一爪")
+        #expect(ApplicationBrand.displayName == "一镜")
         #expect(info["CFBundleName"] as? String == ApplicationBrand.displayName)
         #expect(info["CFBundleDisplayName"] as? String == ApplicationBrand.displayName)
         #expect(info["CFBundleIdentifier"] as? String == "com.cross.crosstool")
         #expect(info["CFBundleExecutable"] as? String == "CrossToolApp")
         for key in ["NSLocalNetworkUsageDescription", "NSScreenCaptureUsageDescription"] {
             let description = try #require(info[key] as? String)
-            #expect(description.contains("一爪"))
+            #expect(description.contains("一镜"))
             #expect(!description.contains("Crosio"))
         }
     }
@@ -29,8 +29,8 @@ struct ApplicationBundleConfigurationTests {
         let html = try String(contentsOf: root.appendingPathComponent(
             "Sources/CrossToolApp/Resources/Web/index.html"
         ), encoding: .utf8)
-        #expect(html.contains("<title>一爪 · 课堂共享区</title>"))
-        #expect(html.contains("由一爪提供") || html.contains("由 一爪 提供"))
+        #expect(html.contains("<title>一镜 · 局域网快传</title>"))
+        #expect(html.contains("由一镜提供") || html.contains("由 一镜 提供"))
         #expect(html.contains("链接带有共享访问码"))
         #expect(!html.contains("临时访问码"))
         #expect(!html.contains("Crosio"))
@@ -58,7 +58,7 @@ struct ApplicationBundleConfigurationTests {
         #expect(info["CFBundleIdentifier"] as? String == "com.cross.crosstool")
 
         let artworkData = try Data(contentsOf: root
-            .appendingPathComponent("Resources/Brand/OnePaw-AppIcon.png"))
+            .appendingPathComponent("Resources/Brand/OnePane-AppIcon.png"))
         let artwork = try #require(NSBitmapImageRep(data: artworkData))
         #expect(artwork.pixelsWide == artwork.pixelsHigh)
         #expect(artwork.pixelsWide >= 1024)

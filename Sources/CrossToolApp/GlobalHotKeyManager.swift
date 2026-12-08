@@ -34,8 +34,6 @@ extension ScreenshotMode {
     /// or upgrade never loses the working set because an extra key is occupied.
     static let requiredGlobalShortcutModes: Set<ScreenshotMode> = [
         .region,
-        .window,
-        .screen,
     ]
 
     var defaultGlobalShortcut: GlobalShortcut? {
@@ -66,25 +64,22 @@ extension ScreenshotMode {
 }
 
 extension GlobalShortcutCommand {
+    /// Golden 2-Key Default: `⌥ Space` (global flash bar) + `⌃⇧1` (region screenshot).
+    /// All other commands default to unbound and remain freely assignable in Settings.
     static let defaultGlobalShortcuts: [Self: GlobalShortcut] = [
+        .toggleFlashBar: GlobalShortcut(
+            keyCode: UInt32(kVK_Space),
+            modifiers: [.option]
+        ),
         .screenshotRegion: GlobalShortcut(
             keyCode: UInt32(kVK_ANSI_1),
-            modifiers: [.control, .shift]
-        ),
-        .screenshotWindow: GlobalShortcut(
-            keyCode: UInt32(kVK_ANSI_2),
-            modifiers: [.control, .shift]
-        ),
-        .screenshotScreen: GlobalShortcut(
-            keyCode: UInt32(kVK_ANSI_3),
             modifiers: [.control, .shift]
         ),
     ]
 
     static let requiredGlobalShortcutCommands: Set<Self> = [
+        .toggleFlashBar,
         .screenshotRegion,
-        .screenshotWindow,
-        .screenshotScreen,
     ]
 
     var screenshotMode: ScreenshotMode? {
@@ -97,7 +92,8 @@ extension GlobalShortcutCommand {
         case .screenshotMultiWindow: return .multiWindow
         case .screenshotScrolling: return .scrolling
         case .recordCurrentDisplay, .recordRegion, .recordWindow, .stopRecording,
-             .pickColor, .translateText, .formatClipboardJSON, .showMainWindow:
+             .pickColor, .translateText, .formatClipboardJSON, .showMainWindow,
+             .toggleFlashBar:
             return nil
         }
     }
@@ -112,7 +108,8 @@ extension GlobalShortcutCommand {
         case .pickColor: return "提取颜色"
         case .translateText: return "选中文字并翻译"
         case .formatClipboardJSON: return "格式化剪贴板 JSON"
-        case .showMainWindow: return "显示一爪主界面"
+        case .showMainWindow: return "显示一镜主界面"
+        case .toggleFlashBar: return "唤出全局闪窗"
         case .screenshotRegion, .screenshotWindow, .screenshotScreen,
              .screenshotDelayed, .screenshotFramed, .screenshotMultiWindow,
              .screenshotScrolling:
@@ -131,6 +128,7 @@ extension GlobalShortcutCommand {
         case .translateText: return "bubble.left.and.bubble.right"
         case .formatClipboardJSON: return "curlybraces.square"
         case .showMainWindow: return "macwindow"
+        case .toggleFlashBar: return "sun.max.fill"
         case .screenshotRegion, .screenshotWindow, .screenshotScreen,
              .screenshotDelayed, .screenshotFramed, .screenshotMultiWindow,
              .screenshotScrolling:

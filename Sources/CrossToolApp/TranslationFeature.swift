@@ -46,7 +46,7 @@ private struct TranslationUnavailablePage: View {
                         .foregroundStyle(Color.crossToolAccent)
                     Text("翻译需要 macOS 15 或更高版本")
                         .font(.title3.weight(.semibold))
-                    Text("一爪不会在旧系统上改用云端翻译。升级 macOS 后即可使用系统提供的本地翻译能力。")
+                    Text("升级 macOS 后即可使用系统本地翻译能力。")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 520)
@@ -54,11 +54,13 @@ private struct TranslationUnavailablePage: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 70)
                 .padding(.horizontal, 28)
-                .background(.background)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(OnePaneTheme.tileFill)
+                )
                 .overlay {
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(Color.crossToolBorder, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
                 }
             }
             .padding(30)
@@ -82,13 +84,7 @@ private struct TranslationAvailablePage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                PageHeader(
-                    title: "翻译",
-                    subtitle: "使用系统语言模型在本机翻译文本"
-                )
-
-                privacyBanner
+            VStack(alignment: .leading, spacing: 18) {
                 languageBar
                 editorColumns
 
@@ -98,7 +94,7 @@ private struct TranslationAvailablePage: View {
 
                 historySection
             }
-            .padding(30)
+            .padding(22)
         }
         .task(id: launchRequest?.id) {
             guard let launchRequest else {
@@ -161,114 +157,103 @@ private struct TranslationAvailablePage: View {
         }
     }
 
-    private var privacyBanner: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(Color.crossToolAccent)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("文字内容仅在这台 Mac 上处理")
-                    .font(.subheadline.weight(.semibold))
-                Text("首次使用某个语言组合时，macOS 可能会请求下载对应语言模型。翻译结果不会自动加入课堂共享区。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("快捷翻译优先通过辅助功能读取选中文字；少数 App 不提供选中文字时，会短暂执行复制并尽力恢复原剪贴板。密码框和安全输入不会读取。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(Color.crossToolAccent.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
     private var languageBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 14) {
-                Picker("源语言", selection: sourceLanguageBinding) {
-                    Text("自动检测")
-                        .tag(nil as Locale.Language?)
-                    ForEach(model.supportedLanguages, id: \.self) { language in
-                        Text(model.displayName(for: language))
-                            .tag(Optional(language))
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
-                .disabled(model.isLoadingLanguages || model.supportedLanguages.isEmpty)
-                .accessibilityLabel("源语言")
-
-                Button {
-                    model.exchangeLanguagesAndText()
-                } label: {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 30, height: 24)
-                }
-                .buttonStyle(.borderless)
-                .disabled(!model.canExchange)
-                .help(model.canExchange ? "交换语言和文字" : "自动识别完成后即可交换")
-
-                Picker("目标语言", selection: targetLanguageBinding) {
-                    if model.targetLanguage == nil {
-                        Text(model.isLoadingLanguages ? "正在载入语言…" : "选择目标语言")
-                            .tag(nil as Locale.Language?)
-                    }
-                    ForEach(model.supportedLanguages, id: \.self) { language in
-                        Text(model.displayName(for: language))
-                            .tag(Optional(language))
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
-                .disabled(model.isLoadingLanguages || model.supportedLanguages.isEmpty)
-                .accessibilityLabel("目标语言")
-            }
-
-            if let message = model.pairValidationMessage {
-                Label(message, systemImage: model.pairValidationSystemImage)
-                    .font(.caption)
-                    .foregroundStyle(model.pairValidationColor)
-            }
-
-            if model.canRetryLanguageLoading {
-                Button("重新载入翻译语言", systemImage: "arrow.clockwise") {
-                    Task {
-                        await model.loadSupportedLanguagesIfNeeded()
-                    }
-                }
-                .buttonStyle(.borderless)
-            }
+        let sourceOptions: [(title: String, value: Locale.Language?)] =
+            [("自动检测", nil)] + model.supportedLanguages.map { (model.displayName(for: $0), Optional($0)) }
+        let targetOptions: [(title: String, value: Locale.Language?)] =
+            model.supportedLanguages.map { (model.displayName(for: $0), Optional($0)) }
+        let selectedSourceLabel: String
+        if let sourceLanguage = model.sourceLanguage {
+            selectedSourceLabel = model.displayName(for: sourceLanguage)
+        } else if let detected = model.detectedSourceLanguage {
+            selectedSourceLabel = "自动检测 · \(model.displayName(for: detected))"
+        } else {
+            selectedSourceLabel = "自动检测"
         }
-        .padding(14)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 13))
-        .overlay {
-            RoundedRectangle(cornerRadius: 13)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+        let selectedTargetLabel = model.targetLanguage.map { model.displayName(for: $0) }
+            ?? (model.isLoadingLanguages ? "正在载入语言…" : "选择目标语言")
+
+        return WarmBentoTile(padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    WarmDropdownMenu(
+                        selectedTitle: selectedSourceLabel,
+                        options: sourceOptions,
+                        selection: model.sourceLanguage,
+                        isDisabled: model.isLoadingLanguages || model.supportedLanguages.isEmpty,
+                        leadingLabel: "源"
+                    ) { newLanguage in
+                        model.selectSourceLanguage(newLanguage)
+                    }
+                    .accessibilityLabel("源语言")
+
+                    WarmIconButton(
+                        systemImage: "arrow.left.arrow.right",
+                        tint: OnePaneTheme.gold,
+                        isDisabled: !model.canExchange,
+                        size: 34,
+                        help: model.canExchange ? "交换语言和文字" : "自动识别完成后即可交换"
+                    ) {
+                        model.exchangeLanguagesAndText()
+                    }
+
+                    WarmDropdownMenu(
+                        selectedTitle: selectedTargetLabel,
+                        options: targetOptions,
+                        selection: model.targetLanguage,
+                        isDisabled: model.isLoadingLanguages || model.supportedLanguages.isEmpty,
+                        leadingLabel: "译"
+                    ) { newLanguage in
+                        model.selectTargetLanguage(newLanguage)
+                    }
+                    .accessibilityLabel("目标语言")
+                }
+
+                if let message = model.pairValidationMessage {
+                    Label(message, systemImage: model.pairValidationSystemImage)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(model.pairValidationColor)
+                }
+
+                if model.canRetryLanguageLoading {
+                    WarmActionButton(
+                        title: "重新载入语言",
+                        systemImage: "arrow.clockwise",
+                        role: .ghost,
+                        compact: true
+                    ) {
+                        Task {
+                            await model.loadSupportedLanguagesIfNeeded()
+                        }
+                    }
+                }
+            }
         }
     }
 
     private var editorColumns: some View {
         VStack(spacing: 14) {
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 14) {
                 translationEditorCard(
                     title: sourceTitle,
                     text: inputTextBinding,
                     placeholder: "输入或粘贴要翻译的文字",
                     isEditable: true,
                     trailingActions: AnyView(
-                        HStack(spacing: 8) {
-                            Button("粘贴", systemImage: "doc.on.clipboard") {
+                        HStack(spacing: 4) {
+                            WarmActionButton(title: "粘贴", systemImage: "doc.on.clipboard", role: .ghost, compact: true) {
                                 model.pasteFromClipboard()
                             }
-                            Button("清空", systemImage: "xmark") {
+                            WarmActionButton(
+                                title: "清空",
+                                systemImage: "xmark",
+                                role: .ghost,
+                                isDisabled: model.inputText.isEmpty,
+                                compact: true
+                            ) {
                                 model.clearInput()
                             }
-                            .disabled(model.inputText.isEmpty)
                         }
-                        .buttonStyle(.borderless)
                     )
                 )
 
@@ -278,28 +263,30 @@ private struct TranslationAvailablePage: View {
                     placeholder: model.isWorking ? "正在准备翻译…" : "翻译结果会显示在这里",
                     isEditable: false,
                     trailingActions: AnyView(
-                        Button("复制结果", systemImage: "doc.on.doc") {
+                        WarmActionButton(
+                            title: "复制结果",
+                            systemImage: "doc.on.doc",
+                            role: .ghost,
+                            isDisabled: model.outputText.isEmpty,
+                            compact: true
+                        ) {
                             model.copyResult()
                         }
-                        .buttonStyle(.borderless)
-                        .disabled(model.outputText.isEmpty)
                     )
                 )
             }
 
-            Button(action: beginTranslation) {
-                HStack(spacing: 8) {
-                    if model.isWorking {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Text(model.primaryActionTitle)
-                }
-                .frame(minWidth: 112)
+            WarmActionButton(
+                title: model.primaryActionTitle,
+                systemImage: "character.book.closed",
+                role: .primary,
+                isWorking: model.isWorking,
+                isDisabled: !model.canTranslate,
+                minWidth: 136
+            ) {
+                beginTranslation()
             }
-            .buttonStyle(.borderedProminent)
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!model.canTranslate)
         }
     }
 
@@ -310,61 +297,56 @@ private struct TranslationAvailablePage: View {
         isEditable: Bool,
         trailingActions: AnyView
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Text(title)
-                    .font(.headline)
-                Spacer(minLength: 8)
-                trailingActions
-            }
-
-            ZStack(alignment: .topLeading) {
-                if text.wrappedValue.isEmpty {
-                    Text(placeholder)
-                        .font(.body)
-                        .foregroundStyle(.tertiary)
-                        .padding(.leading, 6)
-                        .padding(.top, 1)
-                        .allowsHitTesting(false)
+        WarmBentoTile(padding: EdgeInsets(top: 14, leading: 15, bottom: 13, trailing: 15)) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                    Spacer(minLength: 8)
+                    trailingActions
                 }
 
-                TextEditor(text: text)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(1)
-                    .disabled(!isEditable)
-                    .accessibilityLabel(title)
-            }
-            .frame(minHeight: 210)
-            .padding(8)
-            .background(Color.secondary.opacity(isEditable ? 0.035 : 0.055))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.crossToolBorder, lineWidth: 1)
-            }
+                WarmTextWell(minHeight: 205, isEditable: isEditable) {
+                    ZStack(alignment: .topLeading) {
+                        if text.wrappedValue.isEmpty {
+                            Text(placeholder)
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(OnePaneTheme.ink3)
+                                .padding(.leading, 5)
+                                .padding(.top, 1)
+                                .allowsHitTesting(false)
+                        }
 
-            HStack {
-                if isEditable {
-                    Text("⌘↩ 翻译")
-                } else if let detected = model.detectedSourceLanguage {
-                    Text("检测为：\(model.displayName(for: detected))")
-                } else {
-                    Text("系统自动识别源语言")
+                        TextEditor(text: text)
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(OnePaneTheme.ink1)
+                            .scrollContentBackground(.hidden)
+                            .disabled(!isEditable)
+                            .accessibilityLabel(title)
+                    }
                 }
-                Spacer()
-                Text("\(text.wrappedValue.count) 字符")
+
+                HStack(spacing: 6) {
+                    if isEditable {
+                        WarmKeycap(text: "⌘↩")
+                        Text("翻译")
+                            .foregroundStyle(OnePaneTheme.ink3)
+                    } else if let detected = model.detectedSourceLanguage {
+                        Text("识别为：\(model.displayName(for: detected))")
+                            .foregroundStyle(OnePaneTheme.ink3)
+                    } else {
+                        Text("自动识别源语言")
+                            .foregroundStyle(OnePaneTheme.ink3)
+                    }
+                    Spacer()
+                    Text("\(text.wrappedValue.count) 字符")
+                        .monospacedDigit()
+                        .foregroundStyle(OnePaneTheme.ink3)
+                }
+                .font(.system(size: 11.5))
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -373,70 +355,85 @@ private struct TranslationAvailablePage: View {
             Image(systemName: feedback.systemImage)
                 .foregroundStyle(feedback.color)
             Text(feedback.message)
-                .font(.subheadline)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OnePaneTheme.ink1)
             Spacer(minLength: 8)
-            Button {
+            WarmIconButton(systemImage: "xmark", size: 24, help: "关闭提示") {
                 model.dismissFeedback()
-            } label: {
-                Image(systemName: "xmark")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("关闭提示")
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(feedback.color.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 11))
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(feedback.color.opacity(0.11))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(feedback.color.opacity(0.28), lineWidth: 1)
+        }
     }
 
     private var historySection: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("最近翻译")
-                    .font(.headline)
-                Text("\(model.history.count)/\(TranslationFeatureModel.maximumHistoryCount)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(OnePaneTheme.ink1)
+                WarmPillBadge(text: "\(model.history.count)/\(TranslationFeatureModel.maximumHistoryCount)")
                 Spacer()
-                Button("清空", systemImage: "trash", role: .destructive) {
+                WarmActionButton(
+                    title: "清空",
+                    systemImage: "trash",
+                    role: .destructive,
+                    isDisabled: model.history.isEmpty,
+                    compact: true
+                ) {
                     showingClearHistoryConfirmation = true
                 }
-                .disabled(model.history.isEmpty)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
 
-            Divider()
+            Rectangle()
+                .fill(OnePaneTheme.hairline)
+                .frame(height: 1)
 
             if model.history.isEmpty {
                 EmptyContentRow(
                     systemImage: "clock.arrow.circlepath",
-                    text: "完成的翻译会仅保存在这台 Mac 上"
+                    text: "暂无翻译历史"
                 )
             } else {
-                ForEach(model.history) { item in
-                    TranslationHistoryRow(
-                        item: item,
-                        sourceName: model.displayName(forIdentifier: item.sourceLanguageIdentifier),
-                        targetName: model.displayName(forIdentifier: item.targetLanguageIdentifier),
-                        restore: { model.restore(item) },
-                        copy: { model.copy(item.translatedText) },
-                        delete: { model.deleteHistoryItem(item.id) }
-                    )
+                LazyVStack(spacing: 0) {
+                    ForEach(model.history) { item in
+                        TranslationHistoryRow(
+                            item: item,
+                            sourceName: model.displayName(forIdentifier: item.sourceLanguageIdentifier),
+                            targetName: model.displayName(forIdentifier: item.targetLanguageIdentifier),
+                            restore: { model.restore(item) },
+                            copy: { model.copy(item.translatedText) },
+                            delete: { model.deleteHistoryItem(item.id) }
+                        )
 
-                    if item.id != model.history.last?.id {
-                        Divider()
-                            .padding(.leading, 16)
+                        if item.id != model.history.last?.id {
+                            Rectangle()
+                                .fill(OnePaneTheme.hairline)
+                                .frame(height: 1)
+                                .padding(.leading, 14)
+                        }
                     }
                 }
             }
         }
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(OnePaneTheme.tileFill)
+        )
         .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
+                .allowsHitTesting(false)
         }
     }
 
@@ -478,14 +475,15 @@ private struct TranslationAvailablePage: View {
 
     private func beginTranslation() {
         guard model.beginTranslation() else { return }
-        if configuration?.source == model.sourceLanguage,
+        let resolvedSource = model.sourceLanguage ?? model.detectedSourceLanguage
+        if configuration?.source == resolvedSource,
            configuration?.target == model.targetLanguage {
             // Reuse and invalidate the mounted configuration so its internal
             // version advances for a second request using the same pair.
             configuration?.invalidate()
         } else {
             configuration = TranslationSession.Configuration(
-                source: model.sourceLanguage,
+                source: resolvedSource,
                 target: model.targetLanguage
             )
         }
@@ -519,23 +517,27 @@ private struct TranslationHistoryRow: View {
     let copy: () -> Void
     let delete: () -> Void
 
+    @State private var isHovering = false
+
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 10) {
             Button(action: restore) {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text("\(sourceName) → \(targetName)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.crossToolAccent)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(OnePaneTheme.gold)
                         Text(item.createdAt.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 11))
+                            .foregroundStyle(OnePaneTheme.ink3)
                     }
                     Text(item.sourceText)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(OnePaneTheme.ink1)
                         .lineLimit(1)
                     Text(item.translatedText)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(OnePaneTheme.ink2)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -544,22 +546,15 @@ private struct TranslationHistoryRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel("恢复这条翻译")
 
-            Button(action: copy) {
-                Image(systemName: "doc.on.doc")
+            HStack(spacing: 6) {
+                WarmIconButton(systemImage: "doc.on.doc", help: "复制译文", action: copy)
+                WarmIconButton(systemImage: "trash", isDestructive: true, help: "删除翻译记录", action: delete)
             }
-            .buttonStyle(.borderless)
-            .help("复制译文")
-            .accessibilityLabel("复制译文")
-
-            Button(role: .destructive, action: delete) {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.borderless)
-            .help("删除记录")
-            .accessibilityLabel("删除翻译记录")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(isHovering ? Color.white.opacity(0.03) : Color.clear)
+        .onHover { isHovering = $0 }
     }
 }
 
@@ -883,6 +878,7 @@ final class TranslationFeatureModel: ObservableObject {
         guard inputText != text else { return }
         inputText = text
         invalidateResult()
+        autoAdjustChineseEnglishPairIfNeeded(for: text)
     }
 
     func pasteFromClipboard() {
@@ -896,6 +892,65 @@ final class TranslationFeatureModel: ObservableObject {
         }
         inputText = pasted
         invalidateResult()
+        autoAdjustChineseEnglishPairIfNeeded(for: pasted)
+    }
+
+    /// Automatically detects Chinese vs English text while typing/pasting and
+    /// keeps normal translation in effortless ZH ⇄ EN bidirectional mode unless
+    /// the user has explicitly selected another language (e.g. Japanese/French).
+    private func autoAdjustChineseEnglishPairIfNeeded(for text: String) {
+        guard !supportedLanguages.isEmpty else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard !Self.containsJapaneseOrKoreanScript(trimmed) else { return }
+
+        // Respect custom non-Chinese/English pairings chosen by the user.
+        if let source = sourceLanguage, !Self.isChineseOrEnglish(source) {
+            return
+        }
+        if let target = targetLanguage, !Self.isChineseOrEnglish(target) {
+            return
+        }
+
+        guard let direction = QuickTranslationDirectionResolver.direction(for: trimmed),
+              let zh = language(matching: "zh-Hans"),
+              let en = language(matching: "en") else {
+            return
+        }
+
+        switch direction {
+        case .chineseToEnglish:
+            detectedSourceLanguage = zh
+            if sourceLanguage != nil {
+                sourceLanguage = zh
+            }
+            if targetLanguage?.isEquivalent(to: en) != true {
+                targetLanguage = en
+                defaults.set(en.minimalIdentifier, forKey: Self.targetLanguageDefaultsKey)
+            }
+        case .englishToChinese:
+            detectedSourceLanguage = en
+            if sourceLanguage != nil {
+                sourceLanguage = en
+            }
+            if targetLanguage?.isEquivalent(to: zh) != true {
+                targetLanguage = zh
+                defaults.set(zh.minimalIdentifier, forKey: Self.targetLanguageDefaultsKey)
+            }
+        }
+        refreshPairValidation()
+    }
+
+    private static func isChineseOrEnglish(_ language: Locale.Language) -> Bool {
+        let code = Locale(identifier: language.minimalIdentifier).language.languageCode?.identifier
+        return code == "zh" || code == "en"
+    }
+
+    private static func containsJapaneseOrKoreanScript(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (0x3040...0x30FF).contains(v) || (0xAC00...0xD7AF).contains(v)
+        }
     }
 
     func clearInput() {

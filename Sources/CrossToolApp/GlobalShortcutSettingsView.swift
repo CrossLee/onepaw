@@ -38,6 +38,7 @@ struct GlobalShortcutSettingsSection: View {
         .formatClipboardJSON,
     ]
     private let applicationCommands: [GlobalShortcutCommand] = [
+        .toggleFlashBar,
         .showMainWindow,
     ]
 
@@ -97,7 +98,7 @@ struct GlobalShortcutSettingsSection: View {
 
             if commands.contains(.formatClipboardJSON) {
                 Label(
-                    "先复制 JSON 文字，再按快捷键；一爪会读取当前剪贴板，打开开发工具并自动格式化。此操作不会改写剪贴板，也不需要辅助功能权限。",
+                    "读取当前剪贴板中的 JSON 并在开发页格式化。",
                     systemImage: "doc.on.clipboard"
                 )
                 .font(.caption)
@@ -163,7 +164,7 @@ struct GlobalShortcutSettingsSection: View {
 
     private var settingsStatus: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("点击右侧按键框后，按住 Ctrl 不松开，再按一个主键，例如 Ctrl+A。也支持 Ctrl+Shift+A、Ctrl+Option+A 等组合；按 Esc 可取消。为避免抢占其他 App 的保存、关闭等操作，不允许仅使用 Command 加主键。区域、窗口和全屏截图必须保留快捷键；其余功能可在录制时按 Delete 清除。")
+            Text("默认仅开启 ⌥ Space（全局闪窗）与 Ctrl+Shift+1（区域截图），其余功能默认留空。录制时支持 Ctrl 组合、Option+Space，或 Command 加 Option/Shift。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 

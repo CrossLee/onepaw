@@ -133,16 +133,16 @@ make_app() {
     /usr/bin/plutil -insert CFBundleIdentifier -string com.cross.crosstool "$plist"
     /usr/bin/plutil -insert CFBundleExecutable -string CrossToolApp "$plist"
     /usr/bin/plutil -insert CFBundlePackageType -string APPL "$plist"
-    /usr/bin/plutil -insert CFBundleName -string 一爪 "$plist"
-    /usr/bin/plutil -insert CFBundleDisplayName -string 一爪 "$plist"
+    /usr/bin/plutil -insert CFBundleName -string 一镜 "$plist"
+    /usr/bin/plutil -insert CFBundleDisplayName -string 一镜 "$plist"
     /usr/bin/plutil -insert CFBundleShortVersionString -string 0.6.6 "$plist"
     /usr/bin/plutil -insert CFBundleVersion -string 47 "$plist"
     /usr/bin/printf '%s\n' 'fixture, never executed' > "$app/Contents/MacOS/CrossToolApp"
     /usr/bin/printf '%s\n' trusted > "$app/Contents/test-signature"
 }
 install_new_fixture() {
-    make_app 一爪.app
-    /bin/cp "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist" "$FIXTURE/expected.plist"
+    make_app 一镜.app
+    /bin/cp "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist" "$FIXTURE/expected.plist"
 }
 assert_preserved() {
     [[ -d "$ONEPAW_APPLICATIONS/$1" && ! -L "$ONEPAW_APPLICATIONS/$1" ]] || fail "original not preserved: $1"
@@ -168,12 +168,12 @@ case "$CASE_NAME" in
         if [[ "$CASE_NAME" != legacy_crosstool ]]; then assert_migrated Crosio.app; fi
         if [[ "$CASE_NAME" != legacy_crosio ]]; then assert_migrated crosstool.app; fi ;;
     new_name_upgrade)
-        make_app 一爪.app
-        /usr/bin/plutil -replace CFBundleVersion -string 46 "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist"
+        make_app 一镜.app
+        /usr/bin/plutil -replace CFBundleVersion -string 46 "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist"
         run_preinstall; finish_install
-        [[ -f "$ONEPAW_TRANSACTION/一爪.app.zip" ]] || fail 'old new-name version was not archived' ;;
+        [[ -f "$ONEPAW_TRANSACTION/一镜.app.zip" ]] || fail 'old new-name version was not archived' ;;
     wrong_identity_new|wrong_identity_old)
-        name=一爪.app; if [[ "$CASE_NAME" == wrong_identity_old ]]; then name=Crosio.app; fi
+        name=一镜.app; if [[ "$CASE_NAME" == wrong_identity_old ]]; then name=Crosio.app; fi
         make_app "$name"
         /usr/bin/plutil -replace CFBundleIdentifier -string org.unrelated.app "$ONEPAW_APPLICATIONS/$name/Contents/Info.plist"
         expect_failure run_preinstall; assert_preserved "$name"
@@ -194,7 +194,7 @@ case "$CASE_NAME" in
         /bin/ln -s "$FIXTURE/original.plist" "$ONEPAW_APPLICATIONS/Crosio.app/Contents/Info.plist"
         expect_failure run_preinstall; assert_preserved Crosio.app ;;
     running_old|running_new)
-        name=Crosio.app; if [[ "$CASE_NAME" == running_new ]]; then name=一爪.app; fi
+        name=Crosio.app; if [[ "$CASE_NAME" == running_new ]]; then name=一镜.app; fi
         make_app "$name"
         TEST_PROCESSES="$ONEPAW_APPLICATIONS/$name/Contents/MacOS/CrossToolApp --argument"
         expect_failure run_preinstall; assert_preserved "$name" ;;
@@ -207,11 +207,11 @@ case "$CASE_NAME" in
     invalid_new|missing_expected|wrong_version)
         make_app Crosio.app; run_preinstall; install_new_fixture
         if [[ "$CASE_NAME" == invalid_new ]]; then
-            /usr/bin/printf '%s\n' invalid > "$ONEPAW_APPLICATIONS/一爪.app/Contents/test-signature"
+            /usr/bin/printf '%s\n' invalid > "$ONEPAW_APPLICATIONS/一镜.app/Contents/test-signature"
         elif [[ "$CASE_NAME" == missing_expected ]]; then
             /bin/mv "$FIXTURE/expected.plist" "$FIXTURE/unrelated.plist"
         else
-            /usr/bin/plutil -replace CFBundleVersion -string 46 "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist"
+            /usr/bin/plutil -replace CFBundleVersion -string 46 "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist"
         fi
         expect_failure onepaw_postinstall "$FIXTURE/expected.plist"; assert_preserved Crosio.app ;;
     changed_legacy)
@@ -247,22 +247,22 @@ case "$CASE_NAME" in
         expect_failure onepaw_verify_app "$ONEPAW_APPLICATIONS/Crosio.app" ;;
     brand_metadata)
         source "$PROJECT_DIR/scripts/verify-app-brand.sh"
-        make_app 一爪.app
-        onepaw_verify_bundle_brand "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist" fixture
-        /usr/bin/plutil -replace CFBundleName -string Crosio "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist"
-        expect_failure onepaw_verify_bundle_brand "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist" fixture ;;
+        make_app 一镜.app
+        onepaw_verify_bundle_brand "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist" fixture
+        /usr/bin/plutil -replace CFBundleName -string Crosio "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist"
+        expect_failure onepaw_verify_bundle_brand "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist" fixture ;;
     newer_version|newer_build|invalid_version|huge_version)
-        make_app 一爪.app
+        make_app 一镜.app
         if [[ "$CASE_NAME" == newer_build ]]; then
-            /usr/bin/plutil -replace CFBundleVersion -string 48 "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist"
+            /usr/bin/plutil -replace CFBundleVersion -string 48 "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist"
         elif [[ "$CASE_NAME" == newer_version ]]; then
-            /usr/bin/plutil -replace CFBundleShortVersionString -string 0.7.0 "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist"
+            /usr/bin/plutil -replace CFBundleShortVersionString -string 0.7.0 "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist"
         elif [[ "$CASE_NAME" == huge_version ]]; then
-            /usr/bin/plutil -replace CFBundleShortVersionString -string 999999999999999999999.1.0 "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist"
+            /usr/bin/plutil -replace CFBundleShortVersionString -string 999999999999999999999.1.0 "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist"
         else
-            /usr/bin/plutil -replace CFBundleShortVersionString -string unknown "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist"
+            /usr/bin/plutil -replace CFBundleShortVersionString -string unknown "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist"
         fi
-        expect_failure run_preinstall; assert_preserved 一爪.app
+        expect_failure run_preinstall; assert_preserved 一镜.app
         [[ ! -e "$ONEPAW_PENDING" ]] || fail 'downgrade created a pending transaction' ;;
     leading_zero_version)
         make_app Crosio.app
@@ -270,14 +270,14 @@ case "$CASE_NAME" in
         /usr/bin/plutil -replace CFBundleVersion -string 00046 "$ONEPAW_APPLICATIONS/Crosio.app/Contents/Info.plist"
         run_preinstall; finish_install; assert_migrated Crosio.app ;;
     package_layout)
-        make_app 一爪.app
-        /bin/chmod 755 "$ONEPAW_APPLICATIONS/一爪.app/Contents/MacOS/CrossToolApp"
+        make_app 一镜.app
+        /bin/chmod 755 "$ONEPAW_APPLICATIONS/一镜.app/Contents/MacOS/CrossToolApp"
         /bin/mkdir "$FIXTURE/scripts"
         /bin/cp "$PROJECT_DIR/scripts/installer/preinstall" "$PROJECT_DIR/scripts/installer/postinstall" \
             "$COMMON" "$FIXTURE/scripts/"
-        /bin/cp "$ONEPAW_APPLICATIONS/一爪.app/Contents/Info.plist" "$FIXTURE/scripts/expected-app.plist"
+        /bin/cp "$ONEPAW_APPLICATIONS/一镜.app/Contents/Info.plist" "$FIXTURE/scripts/expected-app.plist"
         /usr/bin/pkgbuild --analyze --root "$ONEPAW_APPLICATIONS" "$FIXTURE/components.plist"
-        [[ "$(/usr/bin/plutil -extract 0.RootRelativeBundlePath raw -o - "$FIXTURE/components.plist")" == 一爪.app ]] \
+        [[ "$(/usr/bin/plutil -extract 0.RootRelativeBundlePath raw -o - "$FIXTURE/components.plist")" == 一镜.app ]] \
             || fail 'noncanonical PKG root'
         /usr/bin/plutil -replace 0.BundleIsRelocatable -bool NO "$FIXTURE/components.plist"
         /usr/bin/plutil -replace 0.BundleIsVersionChecked -bool YES "$FIXTURE/components.plist"
@@ -285,15 +285,15 @@ case "$CASE_NAME" in
         /usr/bin/plutil -replace 0.BundleOverwriteAction -string upgrade "$FIXTURE/components.plist"
         /usr/bin/pkgbuild --root "$ONEPAW_APPLICATIONS" --scripts "$FIXTURE/scripts" \
             --component-plist "$FIXTURE/components.plist" --identifier com.cross.crosstool.pkg \
-            --version 0.6.6.47 --install-location /Applications "$FIXTURE/一爪-fixture.pkg"
-        /usr/sbin/pkgutil --expand "$FIXTURE/一爪-fixture.pkg" "$FIXTURE/expanded"
+            --version 0.6.6.47 --install-location /Applications "$FIXTURE/一镜-fixture.pkg"
+        /usr/sbin/pkgutil --expand "$FIXTURE/一镜-fixture.pkg" "$FIXTURE/expanded"
         for name in preinstall postinstall migration-common.sh expected-app.plist; do
             /usr/bin/cmp "$FIXTURE/scripts/$name" "$FIXTURE/expanded/Scripts/$name"
         done
         /usr/bin/grep -Fq 'identifier="com.cross.crosstool.pkg"' "$FIXTURE/expanded/PackageInfo"
         /usr/bin/grep -Fq 'install-location="/Applications"' "$FIXTURE/expanded/PackageInfo"
         /usr/bin/grep -Fq 'relocatable="false"' "$FIXTURE/expanded/PackageInfo"
-        /usr/sbin/pkgutil --payload-files "$FIXTURE/一爪-fixture.pkg" \
-            | /usr/bin/grep -Eq '^(\./)?一爪[.]app/Contents/MacOS/CrossToolApp$' ;;
+        /usr/sbin/pkgutil --payload-files "$FIXTURE/一镜-fixture.pkg" \
+            | /usr/bin/grep -Eq '^(\./)?一镜[.]app/Contents/MacOS/CrossToolApp$' ;;
     *) fail "unknown fixture case: $CASE_NAME" ;;
 esac

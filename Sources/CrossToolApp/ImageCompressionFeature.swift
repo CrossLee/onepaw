@@ -325,7 +325,7 @@ struct ImageCompressionService: ImageCompressing, Sendable {
         var sequence = 1
 
         while true {
-            let suffix = sequence == 1 ? "-一爪" : "-一爪-\(sequence)"
+            let suffix = sequence == 1 ? "-一镜" : "-一镜-\(sequence)"
             let candidate = directory
                 .appendingPathComponent(stem + suffix, isDirectory: false)
                 .appendingPathExtension(resolvedExtension)
@@ -360,7 +360,7 @@ struct ImageCompressionService: ImageCompressing, Sendable {
         defer { try? fileManager.removeItem(at: temporaryURL) }
 
         while sequence < 100_000 {
-            let suffix = sequence == 1 ? "-一爪" : "-一爪-\(sequence)"
+            let suffix = sequence == 1 ? "-一镜" : "-一镜-\(sequence)"
             let candidate = directory
                 .appendingPathComponent(stem + suffix, isDirectory: false)
                 .appendingPathExtension(resolvedExtension)
@@ -950,7 +950,7 @@ final class ImageCompressionFeatureModel: ObservableObject {
     }
     @Published private(set) var items: [ImageCompressionItem] = []
     @Published private(set) var isCompressing = false
-    @Published private(set) var statusMessage = "图片只在这台 Mac 上处理，不会上传"
+    @Published private(set) var statusMessage = "就绪"
 
     private static let outputFormatKey = "imageCompression.outputFormat.v1"
     private static let targetSizeKey = "imageCompression.targetSize.v1"
@@ -1341,18 +1341,12 @@ struct ImageCompressionPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                PageHeader(
-                    title: "图片压缩",
-                    subtitle: "应用内支持批量处理；Finder 右键打开 PNG、JPEG、HEIC、TIFF 会保持格式和后缀并定位结果"
-                )
-
-                privacyBanner
+            VStack(alignment: .leading, spacing: 18) {
                 settingsCard
                 dropZone
                 queueCard
             }
-            .padding(30)
+            .padding(22)
         }
         .fileImporter(
             isPresented: $showingImporter,
@@ -1368,105 +1362,52 @@ struct ImageCompressionPage: View {
         }
     }
 
-    private var privacyBanner: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 21, weight: .medium))
-                .foregroundStyle(Color.green)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("完全本地压缩")
-                    .font(.headline)
-                Text("不会上传图片，也不会覆盖原文件；只有压缩结果确实更小时才会保存。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(16)
-        .background(Color.green.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 13))
-        .overlay {
-            RoundedRectangle(cornerRadius: 13)
-                .stroke(Color.green.opacity(0.22), lineWidth: 1)
-        }
-    }
-
     private var settingsCard: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("压缩设置")
-                    .font(.headline)
-                Spacer()
-                Text("默认兼顾清晰度与体积")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("输出格式")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Picker("输出格式", selection: $model.outputFormat) {
-                    ForEach(ImageCompressionOutputFormat.allCases) { format in
-                        Text(format.title)
-                            .tag(format)
-                            .disabled(!format.isAvailable)
-                    }
+        WarmBentoTile(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("压缩设置")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                    Spacer()
+                    Text(model.outputFormat.summary)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(OnePaneTheme.ink3)
+                        .lineLimit(1)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                Text(model.outputFormat.summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
 
-            HStack(spacing: 24) {
-                Picker("每张目标大小", selection: $model.targetSize) {
-                    ForEach(ImageCompressionTargetSize.allCases) { target in
-                        Text(target.title).tag(target)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Picker("图片尺寸", selection: $model.dimensionLimit) {
-                    ForEach(ImageCompressionDimensionLimit.allCases) { limit in
-                        Text(limit.title).tag(limit)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if model.outputFormat == .png {
-                Label(
-                    "PNG 会保留透明与无损像素，因此降幅可能不如智能、JPEG 或 HEIC。",
-                    systemImage: "info.circle"
+                WarmSegmentedControl(
+                    optionsWithState: ImageCompressionOutputFormat.allCases.map {
+                        ($0.title, $0, !$0.isAvailable)
+                    },
+                    selection: $model.outputFormat,
+                    fullWidth: true
                 )
-                .font(.caption)
-                .foregroundStyle(.orange)
-            } else if model.outputFormat == .jpeg || model.outputFormat == .heic {
-                Label(
-                    "若原图含透明区域，将以白色背景合成后输出。",
-                    systemImage: "info.circle"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
 
-            Label(
-                model.dimensionLimit == .original
-                    ? "默认保持原始尺寸，并守住清晰度下限；若无法安全达到目标大小，会保留更清晰的结果。"
-                    : "选择尺寸限制后会先缩到指定最长边，必要时最低缩至 960 px 以接近目标大小。",
-                systemImage: "sparkles"
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(20)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+                HStack(spacing: 12) {
+                    WarmDropdownMenu(
+                        selectedTitle: model.targetSize.title,
+                        options: ImageCompressionTargetSize.allCases.map { ($0.title, $0) },
+                        selection: model.targetSize,
+                        isDisabled: model.isCompressing,
+                        leadingLabel: "目标大小"
+                    ) { model.targetSize = $0 }
+
+                    WarmDropdownMenu(
+                        selectedTitle: model.dimensionLimit.title,
+                        options: ImageCompressionDimensionLimit.allCases.map { ($0.title, $0) },
+                        selection: model.dimensionLimit,
+                        isDisabled: model.isCompressing,
+                        leadingLabel: "尺寸限制"
+                    ) { model.dimensionLimit = $0 }
+                }
+
+                if model.outputFormat == .png {
+                    Label("PNG 保留透明与无损像素，降幅可能低于智能/JPEG/HEIC", systemImage: "info.circle")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(OnePaneTheme.amber)
+                }
+            }
         }
         .disabled(model.isCompressing)
     }
@@ -1475,29 +1416,34 @@ struct ImageCompressionPage: View {
         Button {
             showingImporter = true
         } label: {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 Image(systemName: "photo.badge.plus")
-                    .font(.system(size: 30, weight: .light))
-                    .foregroundStyle(Color.crossToolAccent)
+                    .font(.system(size: 26, weight: .light))
+                    .foregroundStyle(isDropTargeted ? OnePaneTheme.gold : OnePaneTheme.ink2)
                 Text("拖入图片，或点击添加")
-                    .font(.headline)
-                Text("支持批量选择静态图片")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(OnePaneTheme.ink1)
+                Text("支持 PNG · JPEG · HEIC · TIFF 批量处理")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(OnePaneTheme.ink3)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 128)
-            .background(isDropTargeted ? Color.crossToolAccent.opacity(0.08) : Color.clear)
-            .contentShape(Rectangle())
+            .frame(height: 110)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isDropTargeted ? OnePaneTheme.goldSoft : OnePaneTheme.tileFill.opacity(0.65))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(
+                        isDropTargeted ? OnePaneTheme.gold : OnePaneTheme.tileBorderHover,
+                        style: StrokeStyle(lineWidth: 1.15, dash: [5, 4])
+                    )
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(
-                    isDropTargeted ? Color.crossToolAccent : Color.secondary.opacity(0.42),
-                    style: StrokeStyle(lineWidth: 1.3, dash: [6, 5])
-                )
-        }
         .dropDestination(for: URL.self) { urls, _ in
             model.addImages(urls)
             return !urls.isEmpty
@@ -1509,38 +1455,60 @@ struct ImageCompressionPage: View {
 
     private var queueCard: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("待处理图片")
-                        .font(.headline)
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("待处理队列（\(model.items.count)）")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
                     Text(model.statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(OnePaneTheme.ink3)
                 }
                 Spacer()
                 if !model.items.isEmpty {
-                    Button("清空") { model.clear() }
-                        .disabled(model.isCompressing)
+                    WarmActionButton(
+                        title: "清空",
+                        role: .ghost,
+                        isDisabled: model.isCompressing,
+                        compact: true
+                    ) { model.clear() }
                 }
-                Button("添加图片", systemImage: "plus") {
+                WarmActionButton(
+                    title: "添加",
+                    systemImage: "plus",
+                    role: .secondary,
+                    isDisabled: model.isCompressing,
+                    compact: true
+                ) {
                     showingImporter = true
                 }
-                .disabled(model.isCompressing)
                 if model.isCompressing {
-                    Button("停止", systemImage: "stop.fill", role: .destructive) {
+                    WarmActionButton(
+                        title: "停止",
+                        systemImage: "stop.fill",
+                        role: .destructive,
+                        compact: true
+                    ) {
                         model.cancelCompression()
                     }
                 } else {
-                    Button("开始压缩", systemImage: "arrow.down.right.and.arrow.up.left") {
+                    WarmActionButton(
+                        title: "开始压缩",
+                        systemImage: "arrow.down.right.and.arrow.up.left",
+                        role: .primary,
+                        isDisabled: !model.canCompress,
+                        compact: true
+                    ) {
                         model.compressAll()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.canCompress)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
 
-            Divider()
+            Rectangle()
+                .fill(OnePaneTheme.hairline)
+                .frame(height: 1)
 
             if model.items.isEmpty {
                 EmptyContentRow(systemImage: "photo.on.rectangle.angled", text: "还没有图片")
@@ -1549,17 +1517,20 @@ struct ImageCompressionPage: View {
                     ForEach(model.items) { item in
                         ImageCompressionItemRow(item: item, model: model)
                         if item.id != model.items.last?.id {
-                            Divider()
+                            Rectangle().fill(OnePaneTheme.hairline).frame(height: 1)
                         }
                     }
                 }
             }
         }
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(OnePaneTheme.tileFill)
+        )
         .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -1568,50 +1539,55 @@ struct ImageCompressionPage: View {
 private struct ImageCompressionItemRow: View {
     let item: ImageCompressionItem
     @ObservedObject var model: ImageCompressionFeatureModel
+    @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             thumbnail
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(item.sourceURL.lastPathComponent)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(OnePaneTheme.ink1)
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     Text(fileSize(item.originalBytes))
+                        .monospacedDigit()
                     Text("→")
                     stateSummary
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11.5))
+                .foregroundStyle(OnePaneTheme.ink3)
             }
 
-            Spacer(minLength: 14)
+            Spacer(minLength: 12)
 
             if case .completed(let result) = item.state {
-                Button("打开", systemImage: "eye") {
+                WarmActionButton(title: "打开", systemImage: "eye", role: .ghost, compact: true) {
                     model.open(result)
                 }
-                Button("在 Finder 中显示", systemImage: "folder") {
+                WarmIconButton(systemImage: "folder", help: "在 Finder 中显示") {
                     model.reveal(result)
                 }
-                .labelStyle(.iconOnly)
-                .help("在 Finder 中显示")
             }
 
             if case .compressing = item.state {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                Button("移除", systemImage: "xmark") {
+                WarmIconButton(
+                    systemImage: "xmark",
+                    isDisabled: model.isCompressing,
+                    help: "从列表移除"
+                ) {
                     model.remove(item.id)
                 }
-                .labelStyle(.iconOnly)
-                .help("从列表移除")
-                .disabled(model.isCompressing)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(isHovering ? Color.white.opacity(0.03) : Color.clear)
+        .onHover { isHovering = $0 }
     }
 
     @ViewBuilder

@@ -49,7 +49,7 @@ enum ScreenshotMode: String, CaseIterable, Identifiable {
         case .delayedScreen:
             return "倒计时 5 秒后截取鼠标所在屏幕"
         case .framedScreen:
-            return "倒计时后把整屏放入一爪 Mac 外框"
+            return "倒计时后把整屏放入 Mac 外框"
         case .multiWindow:
             return "使用系统选择器选择多个窗口并合成"
         case .scrolling:

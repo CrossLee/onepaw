@@ -346,7 +346,7 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             failureMessage: nil
         ))
         let window = ScreenshotEditorWindow(contentViewController: hostingController)
-        window.title = "编辑截图 — 一爪"
+        window.title = "编辑截图 — \(ApplicationBrand.displayName)"
         window.setContentSize(NSSize(width: 1120, height: 760))
         window.minSize = NSSize(width: 880, height: 580)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

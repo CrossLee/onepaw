@@ -79,6 +79,13 @@ public final class HTTPRouter: @unchecked Sendable {
     }
 
     public func handle(_ request: HTTPRequest) -> HTTPResponse {
+        handle(request, streamingThreshold: 1_048_576)
+    }
+
+    public func handle(
+        _ request: HTTPRequest,
+        streamingThreshold: Int
+    ) -> HTTPResponse {
         if request.method == "GET", let asset = assets[request.path] {
             return HTTPResponse(
                 statusCode: 200,
@@ -126,7 +133,12 @@ public final class HTTPRouter: @unchecked Sendable {
         case ("POST", "/api/text"):
             return receiveText(request, credential: requestCredential)
         case ("GET", let path) where path.hasPrefix("/download/"):
-            return download(path: path, request: request, credential: requestCredential)
+            return download(
+                path: path,
+                request: request,
+                credential: requestCredential,
+                streamingThreshold: streamingThreshold
+            )
         default:
             if ["GET", "POST"].contains(request.method) {
                 return errorResponse("页面不存在", statusCode: 404)
@@ -165,13 +177,17 @@ public final class HTTPRouter: @unchecked Sendable {
         guard let contentType = request.headers["content-type"],
               contentType.lowercased().contains("multipart/form-data"),
               let boundary = MultipartFormData.boundary(from: contentType),
-              let file = MultipartFormData.firstFile(in: request.body, boundary: boundary) else {
+              let file = MultipartFormData.firstFileSlice(in: request.body, boundary: boundary) else {
             return errorResponse("没有找到可上传的文件", statusCode: 400)
         }
 
         let stagedFile: StagedIncomingFile
         do {
-            stagedFile = try store.stageReceivedFile(data: file.data, filename: file.filename)
+            stagedFile = try store.stageReceivedFile(
+                from: request.body,
+                range: file.byteRange,
+                filename: file.filename
+            )
         } catch {
             return errorResponse(error.localizedDescription, statusCode: 500)
         }
@@ -240,7 +256,8 @@ public final class HTTPRouter: @unchecked Sendable {
     private func download(
         path: String,
         request: HTTPRequest,
-        credential: SessionCredential
+        credential: SessionCredential,
+        streamingThreshold: Int
     ) -> HTTPResponse {
         guard isCurrent(credential) else { return expiredLinkResponse() }
         let idText = String(path.dropFirst("/download/".count))
@@ -249,24 +266,54 @@ public final class HTTPRouter: @unchecked Sendable {
         }
 
         do {
-            let payload = try store.readPublicFile(id: id)
-            let item = payload.item
-            let data = payload.data
-            guard isCurrent(credential) else { return expiredLinkResponse() }
-            var responseData = data
+            let opened = try store.openPublicFileForStreaming(id: id)
+            let item = opened.item
+            let totalCount = Int(opened.size)
+            guard isCurrent(credential) else {
+                try? opened.handle.close()
+                return expiredLinkResponse()
+            }
+
             var statusCode = 200
             var headers = [
                 "Content-Type": item.mimeType,
                 "Content-Disposition": contentDisposition(for: item.title),
                 "Accept-Ranges": "bytes"
             ]
+            var sliceStart = 0
+            var sliceLength = totalCount
 
             if let rangeHeader = request.headers["range"],
-               let range = byteRange(from: rangeHeader, totalCount: data.count) {
-                responseData = Data(data[range])
+               let range = byteRange(from: rangeHeader, totalCount: totalCount) {
+                sliceStart = range.lowerBound
+                sliceLength = range.count
                 statusCode = 206
-                headers["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(data.count)"
+                headers["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(totalCount)"
             }
+
+            if sliceLength >= max(1, streamingThreshold) {
+                let stream = HTTPResponseFileStream(
+                    fileHandle: opened.handle,
+                    offset: UInt64(sliceStart),
+                    length: UInt64(sliceLength)
+                )
+                return HTTPResponse(statusCode: statusCode, headers: headers, body: Data(), fileStream: stream)
+            }
+
+            if sliceStart > 0 {
+                try opened.handle.seek(toOffset: UInt64(sliceStart))
+            }
+            var responseData = Data()
+            responseData.reserveCapacity(sliceLength)
+            while responseData.count < sliceLength {
+                let remaining = sliceLength - responseData.count
+                guard let chunk = try opened.handle.read(upToCount: remaining), !chunk.isEmpty else {
+                    break
+                }
+                responseData.append(chunk)
+            }
+            try? opened.handle.close()
+            guard isCurrent(credential) else { return expiredLinkResponse() }
             return HTTPResponse(statusCode: statusCode, headers: headers, body: responseData)
         } catch SharedContentStoreError.itemNotFound {
             return errorResponse("文件不存在或已经取消分享", statusCode: 404)

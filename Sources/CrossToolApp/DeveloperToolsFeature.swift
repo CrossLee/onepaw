@@ -297,48 +297,20 @@ struct DeveloperToolsPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                PageHeader(
-                    title: "开发工具",
-                    subtitle: "整理常用文本格式，无需打开网页"
-                )
-
-                privacyBanner
+            VStack(alignment: .leading, spacing: 18) {
                 toolPicker
                 toolContent
             }
-            .padding(30)
+            .padding(22)
         }
-    }
-
-    private var privacyBanner: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(Color.crossToolAccent)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("内容只在这台 Mac 上处理")
-                    .font(.subheadline.weight(.semibold))
-                Text("不会上传，也不会自动加入课堂共享区；点击复制后，会按你的设置进入复制历史。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(Color.crossToolAccent.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private var toolPicker: some View {
-        Picker("工具", selection: $model.selectedTool) {
-            ForEach(DeveloperToolKind.allCases) { tool in
-                Text(tool.title).tag(tool)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(maxWidth: .infinity)
+        WarmSegmentedControl(
+            options: DeveloperToolKind.allCases.map { ($0.title, $0) },
+            selection: $model.selectedTool,
+            fullWidth: true
+        )
         .accessibilityLabel("选择开发工具")
     }
 
@@ -356,7 +328,7 @@ struct DeveloperToolsPage: View {
 
     private var jsonFormatter: some View {
         VStack(spacing: 14) {
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 14) {
                 editorCard(
                     title: "原始 JSON",
                     text: Binding(
@@ -365,15 +337,20 @@ struct DeveloperToolsPage: View {
                     ),
                     placeholder: "输入或粘贴 JSON 内容",
                     isEditable: true,
-                    footer: "严格校验 · 最多 1 MB"
+                    footer: "最多 1 MB"
                 ) {
-                    Button("粘贴", systemImage: "doc.on.clipboard") {
+                    WarmActionButton(title: "粘贴", systemImage: "doc.on.clipboard", role: .ghost, compact: true) {
                         model.pasteJSON()
                     }
-                    Button("清空", systemImage: "xmark") {
+                    WarmActionButton(
+                        title: "清空",
+                        systemImage: "xmark",
+                        role: .ghost,
+                        isDisabled: model.jsonInput.isEmpty,
+                        compact: true
+                    ) {
                         model.clearJSON()
                     }
-                    .disabled(model.jsonInput.isEmpty)
                 }
 
                 editorCard(
@@ -381,12 +358,17 @@ struct DeveloperToolsPage: View {
                     text: .constant(model.jsonOutput),
                     placeholder: model.isFormattingJSON ? "正在格式化…" : "结果会显示在这里",
                     isEditable: false,
-                    footer: "保留键顺序、数字与转义"
+                    footer: "保留键顺序与转义"
                 ) {
-                    Button("复制结果", systemImage: "doc.on.doc") {
+                    WarmActionButton(
+                        title: "复制结果",
+                        systemImage: "doc.on.doc",
+                        role: .ghost,
+                        isDisabled: model.jsonOutput.isEmpty,
+                        compact: true
+                    ) {
                         model.copyJSONResult()
                     }
-                    .disabled(model.jsonOutput.isEmpty)
                 }
             }
 
@@ -406,7 +388,7 @@ struct DeveloperToolsPage: View {
 
     private var base64Encoder: some View {
         VStack(spacing: 14) {
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 14) {
                 editorCard(
                     title: "原始文字",
                     text: Binding(
@@ -415,15 +397,20 @@ struct DeveloperToolsPage: View {
                     ),
                     placeholder: "输入或粘贴要编码的文字",
                     isEditable: true,
-                    footer: "按原始 UTF-8 字节编码"
+                    footer: "UTF-8"
                 ) {
-                    Button("粘贴", systemImage: "doc.on.clipboard") {
+                    WarmActionButton(title: "粘贴", systemImage: "doc.on.clipboard", role: .ghost, compact: true) {
                         model.pasteBase64()
                     }
-                    Button("清空", systemImage: "xmark") {
+                    WarmActionButton(
+                        title: "清空",
+                        systemImage: "xmark",
+                        role: .ghost,
+                        isDisabled: model.base64Input.isEmpty,
+                        compact: true
+                    ) {
                         model.clearBase64()
                     }
-                    .disabled(model.base64Input.isEmpty)
                 }
 
                 editorCard(
@@ -431,19 +418,19 @@ struct DeveloperToolsPage: View {
                     text: .constant(model.base64Output),
                     placeholder: "Base64 结果会显示在这里",
                     isEditable: false,
-                    footer: "标准 Base64 · 不自动换行"
+                    footer: "标准 Base64"
                 ) {
-                    Button("复制结果", systemImage: "doc.on.doc") {
+                    WarmActionButton(
+                        title: "复制结果",
+                        systemImage: "doc.on.doc",
+                        role: .ghost,
+                        isDisabled: model.base64Output.isEmpty,
+                        compact: true
+                    ) {
                         model.copyBase64Result()
                     }
-                    .disabled(model.base64Output.isEmpty)
                 }
             }
-
-            Label("Base64 是编码，不是加密，不能代替密码保护。", systemImage: "info.circle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
 
             feedbackIfPresent
 
@@ -460,32 +447,28 @@ struct DeveloperToolsPage: View {
     }
 
     private var uuidGenerator: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center, spacing: 20) {
-                Stepper("生成数量：\(model.uuidCount)", value: $model.uuidCount, in: 1...100)
-                    .frame(maxWidth: 210, alignment: .leading)
+        VStack(alignment: .leading, spacing: 14) {
+            WarmBentoTile(padding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) {
+                HStack(alignment: .center, spacing: 16) {
+                    WarmStepperControl(label: "数量", value: $model.uuidCount, range: 1...100)
 
-                Picker("格式", selection: $model.uuidFormat) {
-                    ForEach(UUIDTextFormat.allCases, id: \.self) { format in
-                        Text(uuidFormatTitle(format)).tag(format)
+                    WarmSegmentedControl(
+                        options: UUIDTextFormat.allCases.map { (uuidFormatTitle($0), $0) },
+                        selection: $model.uuidFormat
+                    )
+
+                    Spacer(minLength: 0)
+
+                    WarmActionButton(
+                        title: "生成",
+                        systemImage: "arrow.clockwise",
+                        role: .primary,
+                        minWidth: 100
+                    ) {
+                        model.generateUUIDs()
                     }
+                    .keyboardShortcut(.return, modifiers: .command)
                 }
-                .frame(maxWidth: 260)
-
-                Spacer(minLength: 0)
-
-                Button("生成", systemImage: "arrow.clockwise") {
-                    model.generateUUIDs()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.return, modifiers: .command)
-            }
-            .padding(16)
-            .background(.background)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(Color.crossToolBorder, lineWidth: 1)
             }
 
             feedbackIfPresent
@@ -495,17 +478,18 @@ struct DeveloperToolsPage: View {
                 text: .constant(model.uuidOutput),
                 placeholder: "点击“生成”创建 UUID",
                 isEditable: false,
-                footer: model.uuidOutput.isEmpty ? "每行显示一个 UUID" : "共 \(model.uuidCount) 个"
+                footer: model.uuidOutput.isEmpty ? "每行一个" : "共 \(model.uuidCount) 个"
             ) {
-                Button("复制结果", systemImage: "doc.on.doc") {
+                WarmActionButton(
+                    title: "复制结果",
+                    systemImage: "doc.on.doc",
+                    role: .ghost,
+                    isDisabled: model.uuidOutput.isEmpty,
+                    compact: true
+                ) {
                     model.copyUUIDResult()
                 }
-                .disabled(model.uuidOutput.isEmpty)
             }
-
-            Label("UUID 适合用作唯一标识，不应当作密码或访问令牌。", systemImage: "info.circle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -524,58 +508,49 @@ struct DeveloperToolsPage: View {
         footer: String,
         @ViewBuilder trailingActions: () -> TrailingActions
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Text(title)
-                    .font(.headline)
-                Spacer(minLength: 8)
+        WarmBentoTile(padding: EdgeInsets(top: 14, leading: 15, bottom: 13, trailing: 15)) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    trailingActions()
-                }
-                .buttonStyle(.borderless)
-            }
-
-            ZStack(alignment: .topLeading) {
-                if text.wrappedValue.isEmpty {
-                    Text(placeholder)
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundStyle(.tertiary)
-                        .padding(.leading, 6)
-                        .padding(.top, 1)
-                        .allowsHitTesting(false)
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                    Spacer(minLength: 8)
+                    HStack(spacing: 4) {
+                        trailingActions()
+                    }
                 }
 
-                TextEditor(text: text)
-                    .font(.system(.body, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .padding(1)
-                    .disabled(!isEditable)
-                    .accessibilityLabel(title)
-            }
-            .frame(minHeight: 250)
-            .padding(8)
-            .background(Color.secondary.opacity(isEditable ? 0.035 : 0.055))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.crossToolBorder, lineWidth: 1)
-            }
+                WarmTextWell(minHeight: 240, isEditable: isEditable) {
+                    ZStack(alignment: .topLeading) {
+                        if text.wrappedValue.isEmpty {
+                            Text(placeholder)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(OnePaneTheme.ink3)
+                                .padding(.leading, 5)
+                                .padding(.top, 1)
+                                .allowsHitTesting(false)
+                        }
 
-            HStack {
-                Text(footer)
-                Spacer()
-                Text("\(text.wrappedValue.count) 字符")
+                        TextEditor(text: text)
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(OnePaneTheme.ink1)
+                            .scrollContentBackground(.hidden)
+                            .disabled(!isEditable)
+                            .accessibilityLabel(title)
+                    }
+                }
+
+                HStack {
+                    Text(footer)
+                        .foregroundStyle(OnePaneTheme.ink3)
+                    Spacer()
+                    Text("\(text.wrappedValue.count) 字符")
+                        .monospacedDigit()
+                        .foregroundStyle(OnePaneTheme.ink3)
+                }
+                .font(.system(size: 11.5))
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.crossToolBorder, lineWidth: 1)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -586,20 +561,15 @@ struct DeveloperToolsPage: View {
         isDisabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if isWorking {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: systemImage)
-                }
-                Text(title)
-            }
-            .frame(minWidth: 112)
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(isDisabled)
+        WarmActionButton(
+            title: title,
+            systemImage: systemImage,
+            role: .primary,
+            isWorking: isWorking,
+            isDisabled: isDisabled,
+            minWidth: 136,
+            action: action
+        )
     }
 
     private func feedbackBanner(_ feedback: DeveloperToolsFeedback) -> some View {
@@ -607,21 +577,23 @@ struct DeveloperToolsPage: View {
             Image(systemName: feedback.kind.systemImage)
                 .foregroundStyle(feedback.kind.color)
             Text(feedback.message)
-                .font(.subheadline)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OnePaneTheme.ink1)
             Spacer(minLength: 8)
-            Button {
+            WarmIconButton(systemImage: "xmark", size: 24, help: "关闭提示") {
                 model.dismissFeedback()
-            } label: {
-                Image(systemName: "xmark")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("关闭提示")
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(feedback.kind.color.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 11))
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(feedback.kind.color.opacity(0.11))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(feedback.kind.color.opacity(0.28), lineWidth: 1)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("处理提示")
         .accessibilityValue(feedback.message)

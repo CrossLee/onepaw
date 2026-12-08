@@ -3,8 +3,8 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_BUNDLE_NAME="一爪"
-ASSET_PREFIX="OnePaw"
+APP_BUNDLE_NAME="一镜"
+ASSET_PREFIX="OnePane"
 EXECUTABLE_NAME="CrossToolApp"
 INFO_PLIST="$PROJECT_DIR/Resources/Info.plist"
 ICON_SOURCE="$PROJECT_DIR/Resources/AppIcon.icns"
@@ -28,9 +28,9 @@ usage() {
 Usage: ./scripts/build-release.sh [--skip-notarization]
 
 Builds Developer ID signed release artifacts:
-  - a ZIP containing the notarized and stapled 一爪.app
-  - a notarized and stapled OnePaw-*.dmg for drag-to-Applications install
-  - a notarized and stapled OnePaw-*.pkg installer (recommended for old-name upgrades)
+  - a ZIP containing the notarized and stapled 一镜.app
+  - a notarized and stapled OnePane-*.dmg for drag-to-Applications install
+  - a notarized and stapled OnePane-*.pkg installer (recommended for old-name upgrades)
   - SHA256SUMS.txt
 
 Environment:
@@ -207,7 +207,7 @@ CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
-echo "Building 一爪 $VERSION ($BUILD_NUMBER) for ${ARCHS[*]}..."
+echo "Building 一镜 $VERSION ($BUILD_NUMBER) for ${ARCHS[*]}..."
 swift build --package-path "$PROJECT_DIR" -c release "${SWIFT_ARCH_ARGS[@]}"
 BIN_DIR="$(swift build --package-path "$PROJECT_DIR" -c release "${SWIFT_ARCH_ARGS[@]}" --show-bin-path)"
 RESOURCE_BUNDLE="$(find "$BIN_DIR" -maxdepth 1 -type d -name '*CrossToolApp.bundle' -print -quit)"
@@ -267,7 +267,7 @@ UNSIGNED_PKG="$STAGING_DIR/$APP_BUNDLE_NAME-unsigned.pkg"
 NOTARY_ZIP="$STAGING_DIR/$APP_BUNDLE_NAME-notary-upload.zip"
 DMG_ROOT="$STAGING_DIR/dmg-root"
 DMG_RW_PATH="$STAGING_DIR/$ASSET_PREFIX-$VERSION-layout.dmg"
-DMG_VOLUME_NAME="一爪"
+DMG_VOLUME_NAME="一镜"
 DMG_MOUNT_DIR="$STAGING_DIR/dmg-mount"
 PKG_ROOT="$STAGING_DIR/pkg-root"
 COMPONENT_PLIST="$STAGING_DIR/components.plist"
@@ -556,7 +556,7 @@ cmp -s "$CONTENTS_DIR/Info.plist" "$EXPANDED_PKG/Scripts/expected-app.plist" \
     || die "PKG expected app metadata differs from its payload"
 pkgutil --payload-files "$PKG_PATH" \
     | grep -Eq "^(\\./)?${APP_BUNDLE_NAME}[.]app/Contents/MacOS/${EXECUTABLE_NAME}$" \
-    || die "PKG payload does not contain 一爪.app at its fixed root"
+    || die "PKG payload does not contain 一镜.app at its fixed root"
 pkgutil --payload-files "$PKG_PATH" \
     | grep -Eq "^(\\./)?${APP_BUNDLE_NAME}[.]app/Contents/Resources/AppIcon[.]icns$" \
     || die "PKG payload does not contain AppIcon.icns"
@@ -566,7 +566,7 @@ pkgutil --payload-files "$PKG_PATH" \
 
 pkgutil --expand-full "$PKG_PATH" "$EXPANDED_FULL_PKG"
 PKG_EXPANDED_INFO="$(find "$EXPANDED_FULL_PKG" -type f -path "*/$APP_BUNDLE_NAME.app/Contents/Info.plist" -print -quit)"
-[[ -n "$PKG_EXPANDED_INFO" ]] || die "expanded PKG payload has no 一爪.app Info.plist"
+[[ -n "$PKG_EXPANDED_INFO" ]] || die "expanded PKG payload has no 一镜.app Info.plist"
 PKG_EXPANDED_APP="${PKG_EXPANDED_INFO%/Contents/Info.plist}"
 [[ -f "$PKG_EXPANDED_APP/Contents/Resources/AppIcon.icns" ]] || die "expanded PKG payload is missing AppIcon.icns"
 cmp -s "$ICON_SOURCE" "$PKG_EXPANDED_APP/Contents/Resources/AppIcon.icns" || die "PKG payload icon differs from source icon"
@@ -588,7 +588,7 @@ if [[ "$SKIP_NOTARIZATION" == false ]]; then
 
     pkgutil --expand-full "$PKG_PATH" "$FINAL_EXPANDED_FULL_PKG"
     FINAL_PKG_INFO="$(find "$FINAL_EXPANDED_FULL_PKG" -type f -path "*/$APP_BUNDLE_NAME.app/Contents/Info.plist" -print -quit)"
-    [[ -n "$FINAL_PKG_INFO" ]] || die "stapled PKG payload has no 一爪.app Info.plist"
+    [[ -n "$FINAL_PKG_INFO" ]] || die "stapled PKG payload has no 一镜.app Info.plist"
     verify_image_document_registration "$FINAL_PKG_INFO" "stapled PKG payload Info.plist"
     cmp -s "$ICON_SOURCE" "${FINAL_PKG_INFO%/Contents/Info.plist}/Contents/Resources/AppIcon.icns" \
         || die "stapled PKG payload icon differs from source icon"

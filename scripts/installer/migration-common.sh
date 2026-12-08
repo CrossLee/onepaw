@@ -4,11 +4,11 @@
 
 ONEPAW_BUNDLE_ID="com.cross.crosstool"
 ONEPAW_TEAM_ID="8LSY655LKD"
-ONEPAW_APP_NAMES=("一爪.app" "Crosio.app" "crosstool.app")
-ONEPAW_LEGACY_NAMES=("Crosio.app" "crosstool.app")
+ONEPAW_APP_NAMES=("一镜.app" "一爪.app" "Crosio.app" "crosstool.app")
+ONEPAW_LEGACY_NAMES=("一爪.app" "Crosio.app" "crosstool.app")
 
 onepaw_fail() {
-    echo "一爪安装器：$*" >&2
+    echo "一镜安装器：$*" >&2
     return 1
 }
 
@@ -206,7 +206,7 @@ onepaw_preinstall() {
     local expected_plist="$1" name app
     [[ -f "$expected_plist" && ! -L "$expected_plist" ]] || onepaw_fail "安装包缺少预期版本信息。" || return 1
     onepaw_version_tuple "$expected_plist" >/dev/null || return 1
-    # Resolve ALL targets first. Even an unrelated 一爪.app must block overwrite.
+    # Resolve ALL targets first. Even an unrelated 一镜.app must block overwrite.
     for name in "${ONEPAW_APP_NAMES[@]}"; do
         app="$ONEPAW_APPLICATIONS/$name"
         onepaw_assert_not_running "$app" || return 1
@@ -221,7 +221,7 @@ onepaw_preinstall() {
     ONEPAW_TRANSACTION="$(/usr/bin/mktemp -d "$ONEPAW_BACKUPS/upgrade-$(/bin/date -u +%Y%m%dT%H%M%S).XXXXXX")" || return 1
     /usr/bin/printf '%s\n' "${ONEPAW_TRANSACTION##*/}" > "$ONEPAW_PENDING/transaction"
     /usr/bin/printf '%s\n' \
-        '一爪更名升级备份。用户设置与数据目录未修改。' \
+        '一镜更名升级备份。用户设置与数据目录未修改。' \
         'ZIP 是安装前的完整应用备份；.app.saved 是移出 Applications 的原应用。' \
         '恢复前先退出所有版本，保留当前应用。将所需 ZIP 解压到临时位置并核对签名，再手动移回 /Applications。' \
         '不要将多个历史版本同时放回 /Applications；不要直接删除未完成安装的 .pending 记录。' \
@@ -240,7 +240,7 @@ onepaw_preinstall() {
         fi
     done
     /usr/bin/touch "$ONEPAW_PENDING/preflight-ok"
-    echo "一爪安装前检查完成。可恢复备份：$ONEPAW_TRANSACTION"
+    echo "一镜安装前检查完成。可恢复备份：$ONEPAW_TRANSACTION"
 }
 
 onepaw_read_transaction() {
@@ -258,7 +258,7 @@ onepaw_read_transaction() {
 }
 
 onepaw_postinstall() {
-    local expected_plist="$1" new_app="$ONEPAW_APPLICATIONS/一爪.app" name app key expected actual
+    local expected_plist="$1" new_app="$ONEPAW_APPLICATIONS/一镜.app" name app key expected actual
     onepaw_read_transaction || return 1
     onepaw_verify_app "$new_app" || return 1
     [[ -f "$expected_plist" && ! -L "$expected_plist" ]] || onepaw_fail "安装包缺少预期版本信息。" || return 1
@@ -292,5 +292,5 @@ onepaw_postinstall() {
     /usr/bin/touch "$ONEPAW_TRANSACTION/completed"
     /bin/rm "$ONEPAW_PENDING/transaction" "$ONEPAW_PENDING/preflight-ok"
     /bin/rmdir "$ONEPAW_PENDING"
-    echo "一爪安装完成。旧版备份保留在：$ONEPAW_TRANSACTION"
+    echo "一镜安装完成。旧版备份保留在：$ONEPAW_TRANSACTION"
 }
