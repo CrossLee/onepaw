@@ -82,19 +82,29 @@ private struct TranslationAvailablePage: View {
     @State private var configuration: TranslationSession.Configuration?
     @State private var showingClearHistoryConfirmation = false
 
+    private static let historySectionScrollID = "translation-history-section"
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                languageBar
-                editorColumns
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    languageBar
+                    editorColumns
 
-                if let feedback = model.feedback {
-                    feedbackBanner(feedback)
+                    if let feedback = model.feedback {
+                        feedbackBanner(feedback)
+                    }
+
+                    historySection { page in
+                        model.goToHistoryPage(page)
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            scrollProxy.scrollTo(Self.historySectionScrollID, anchor: .top)
+                        }
+                    }
+                    .id(Self.historySectionScrollID)
                 }
-
-                historySection
+                .padding(22)
             }
-            .padding(22)
         }
         .task(id: launchRequest?.id) {
             guard let launchRequest else {
@@ -374,8 +384,10 @@ private struct TranslationAvailablePage: View {
         }
     }
 
-    private var historySection: some View {
-        VStack(spacing: 0) {
+    private func historySection(onSelectPage: @escaping (Int) -> Void) -> some View {
+        let pageItems = model.currentHistoryPageItems
+
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("最近翻译")
                     .font(.system(size: 13, weight: .semibold))
@@ -399,14 +411,14 @@ private struct TranslationAvailablePage: View {
                 .fill(OnePaneTheme.hairline)
                 .frame(height: 1)
 
-            if model.history.isEmpty {
+            if pageItems.isEmpty {
                 EmptyContentRow(
                     systemImage: "clock.arrow.circlepath",
                     text: "暂无翻译历史"
                 )
             } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(model.history) { item in
+                VStack(spacing: 0) {
+                    ForEach(pageItems) { item in
                         TranslationHistoryRow(
                             item: item,
                             sourceName: model.displayName(forIdentifier: item.sourceLanguageIdentifier),
@@ -416,13 +428,21 @@ private struct TranslationAvailablePage: View {
                             delete: { model.deleteHistoryItem(item.id) }
                         )
 
-                        if item.id != model.history.last?.id {
+                        if item.id != pageItems.last?.id {
                             Rectangle()
                                 .fill(OnePaneTheme.hairline)
                                 .frame(height: 1)
                                 .padding(.leading, 14)
                         }
                     }
+                }
+
+                if model.hasMultipleHistoryPages {
+                    Rectangle()
+                        .fill(OnePaneTheme.hairline)
+                        .frame(height: 1)
+
+                    historyPaginationBar(onSelectPage: onSelectPage)
                 }
             }
         }
@@ -435,6 +455,59 @@ private struct TranslationAvailablePage: View {
                 .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
                 .allowsHitTesting(false)
         }
+    }
+
+    private func historyPaginationBar(onSelectPage: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 10) {
+            if let range = model.historyPageItemRange {
+                Text("显示 \(range.lowerBound)–\(range.upperBound) / 共 \(model.history.count) 条")
+                    .font(.system(size: 11.5))
+                    .monospacedDigit()
+                    .foregroundStyle(OnePaneTheme.ink3)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 4) {
+                WarmIconButton(
+                    systemImage: "chevron.left",
+                    isDisabled: !model.canGoToPreviousHistoryPage,
+                    size: 26,
+                    help: "上一页"
+                ) {
+                    onSelectPage(model.historyCurrentPage - 1)
+                }
+
+                ForEach(model.historyPaginationTokens) { token in
+                    switch token {
+                    case .page(let page):
+                        TranslationHistoryPageButton(
+                            page: page,
+                            isSelected: page == model.historyCurrentPage
+                        ) {
+                            onSelectPage(page)
+                        }
+                    case .ellipsis:
+                        Text("…")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(OnePaneTheme.ink3)
+                            .frame(width: 18, height: 26)
+                            .accessibilityHidden(true)
+                    }
+                }
+
+                WarmIconButton(
+                    systemImage: "chevron.right",
+                    isDisabled: !model.canGoToNextHistoryPage,
+                    size: 26,
+                    help: "下一页"
+                ) {
+                    onSelectPage(model.historyCurrentPage + 1)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
     }
 
     private var sourceTitle: String {
@@ -555,6 +628,105 @@ private struct TranslationHistoryRow: View {
         .padding(.vertical, 10)
         .background(isHovering ? Color.white.opacity(0.03) : Color.clear)
         .onHover { isHovering = $0 }
+    }
+}
+
+@available(macOS 15.0, *)
+private struct TranslationHistoryPageButton: View {
+    let page: Int
+    let isSelected: Bool
+    let action: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("\(page)")
+                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium, design: .monospaced))
+                .foregroundStyle(foregroundColor)
+                .frame(minWidth: 26, minHeight: 26)
+                .padding(.horizontal, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(backgroundColor)
+                )
+                .overlay {
+                    if let borderColor {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(borderColor, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("第 \(page) 页")
+        .accessibilityLabel("第 \(page) 页")
+        .onHover { isHovering = $0 }
+    }
+
+    private var foregroundColor: Color {
+        if isSelected {
+            return OnePaneTheme.gold
+        }
+        return isHovering ? OnePaneTheme.ink1 : OnePaneTheme.ink2
+    }
+
+    private var backgroundColor: Color {
+        if isSelected {
+            return OnePaneTheme.goldSoft
+        }
+        return isHovering ? Color.white.opacity(0.08) : Color.clear
+    }
+
+    private var borderColor: Color? {
+        if isSelected {
+            return OnePaneTheme.goldBorder
+        }
+        return isHovering ? OnePaneTheme.tileBorder : nil
+    }
+}
+
+enum TranslationHistoryPaginationToken: Equatable, Identifiable, Sendable {
+    case page(Int)
+    case ellipsis(Int)
+
+    var id: String {
+        switch self {
+        case .page(let number): return "page-\(number)"
+        case .ellipsis(let slot): return "ellipsis-\(slot)"
+        }
+    }
+
+    static func tokens(currentPage: Int, totalPages: Int) -> [Self] {
+        guard totalPages > 0 else { return [] }
+        if totalPages <= 7 {
+            return (1 ... totalPages).map(Self.page)
+        }
+
+        let clampedCurrent = min(max(1, currentPage), totalPages)
+        if clampedCurrent <= 3 {
+            return [.page(1), .page(2), .page(3), .page(4), .ellipsis(1), .page(totalPages)]
+        }
+        if clampedCurrent >= totalPages - 2 {
+            return [
+                .page(1),
+                .ellipsis(1),
+                .page(totalPages - 3),
+                .page(totalPages - 2),
+                .page(totalPages - 1),
+                .page(totalPages)
+            ]
+        }
+        return [
+            .page(1),
+            .ellipsis(1),
+            .page(clampedCurrent - 1),
+            .page(clampedCurrent),
+            .page(clampedCurrent + 1),
+            .ellipsis(2),
+            .page(totalPages)
+        ]
     }
 }
 
@@ -718,6 +890,9 @@ struct TranslationFeatureFeedback: Equatable {
 @MainActor
 final class TranslationFeatureModel: ObservableObject {
     static let maximumHistoryCount = 100
+    nonisolated static let defaultHistoryPageSize = 10
+
+    let historyPageSize: Int
 
     @Published private(set) var supportedLanguages: [Locale.Language] = []
     @Published private(set) var isLoadingLanguages = false
@@ -729,6 +904,7 @@ final class TranslationFeatureModel: ObservableObject {
     @Published private(set) var activity: TranslationFeatureActivity = .idle
     @Published private(set) var feedback: TranslationFeatureFeedback?
     @Published private(set) var history: [TranslationHistoryItem]
+    @Published private(set) var historyCurrentPage = 1
     @Published private(set) var pairValidationState = TranslationPairValidationState()
 
     private static let historyDefaultsKey = "translation.history.v1"
@@ -745,13 +921,56 @@ final class TranslationFeatureModel: ObservableObject {
 
     init(
         defaults: UserDefaults = .standard,
+        historyPageSize: Int = TranslationFeatureModel.defaultHistoryPageSize,
         supportedLanguageLoader: @escaping TranslationSupportedLanguageLoader = systemSupportedTranslationLanguages,
         pairAvailabilityLoader: @escaping TranslationPairAvailabilityLoader = systemTranslationPairAvailability
     ) {
         self.defaults = defaults
+        self.historyPageSize = max(1, historyPageSize)
         self.supportedLanguageLoader = supportedLanguageLoader
         self.pairAvailabilityLoader = pairAvailabilityLoader
         history = Self.loadHistory(from: defaults)
+    }
+
+    var historyTotalPages: Int {
+        max(1, (history.count + historyPageSize - 1) / historyPageSize)
+    }
+
+    var hasMultipleHistoryPages: Bool {
+        historyTotalPages > 1
+    }
+
+    var canGoToPreviousHistoryPage: Bool {
+        historyCurrentPage > 1
+    }
+
+    var canGoToNextHistoryPage: Bool {
+        historyCurrentPage < historyTotalPages
+    }
+
+    var currentHistoryPageItems: [TranslationHistoryItem] {
+        guard !history.isEmpty else { return [] }
+        let page = min(max(1, historyCurrentPage), historyTotalPages)
+        let startIndex = (page - 1) * historyPageSize
+        guard startIndex < history.count else { return [] }
+        let endIndex = min(startIndex + historyPageSize, history.count)
+        return Array(history[startIndex ..< endIndex])
+    }
+
+    var historyPageItemRange: ClosedRange<Int>? {
+        guard !history.isEmpty else { return nil }
+        let page = min(max(1, historyCurrentPage), historyTotalPages)
+        let start = (page - 1) * historyPageSize + 1
+        guard start <= history.count else { return nil }
+        let end = min(start + historyPageSize - 1, history.count)
+        return start ... end
+    }
+
+    var historyPaginationTokens: [TranslationHistoryPaginationToken] {
+        TranslationHistoryPaginationToken.tokens(
+            currentPage: historyCurrentPage,
+            totalPages: historyTotalPages
+        )
     }
 
     var isWorking: Bool {
@@ -1085,6 +1304,7 @@ final class TranslationFeatureModel: ObservableObject {
         if history.count > Self.maximumHistoryCount {
             history.removeLast(history.count - Self.maximumHistoryCount)
         }
+        historyCurrentPage = 1
         persistHistory()
     }
 
@@ -1148,13 +1368,31 @@ final class TranslationFeatureModel: ObservableObject {
         refreshPairValidation()
     }
 
+    func goToHistoryPage(_ page: Int) {
+        let clamped = min(max(1, page), historyTotalPages)
+        guard clamped != historyCurrentPage else { return }
+        historyCurrentPage = clamped
+    }
+
+    func goToPreviousHistoryPage() {
+        goToHistoryPage(historyCurrentPage - 1)
+    }
+
+    func goToNextHistoryPage() {
+        goToHistoryPage(historyCurrentPage + 1)
+    }
+
     func deleteHistoryItem(_ id: UUID) {
         history.removeAll { $0.id == id }
+        if historyCurrentPage > historyTotalPages {
+            historyCurrentPage = historyTotalPages
+        }
         persistHistory()
     }
 
     func clearHistory() {
         history.removeAll()
+        historyCurrentPage = 1
         persistHistory()
     }
 

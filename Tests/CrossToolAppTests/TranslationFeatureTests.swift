@@ -199,3 +199,121 @@ import Testing
     model.updateInput("hello world")
     #expect(model.targetLanguage?.isEquivalent(to: ja) == true)
 }
+
+@available(macOS 15.0, *)
+@MainActor
+@Test func translationHistoryPaginatesAndClampsAcrossNavigationInsertDeleteAndClear() throws {
+    let suiteName = "translation-history-pagination-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let english = Locale.Language(identifier: "en")
+    let chinese = Locale.Language(identifier: "zh-Hans")
+    let model = TranslationFeatureModel(defaults: defaults, historyPageSize: 10)
+    model.selectTargetLanguage(english)
+
+    #expect(model.historyCurrentPage == 1)
+    #expect(model.historyTotalPages == 1)
+    #expect(!model.hasMultipleHistoryPages)
+    #expect(model.currentHistoryPageItems.isEmpty)
+    #expect(model.historyPageItemRange == nil)
+
+    // Populate 21 items so page 1 has 10, page 2 has 10, page 3 has 1 (oldest item = 1, newest = 21).
+    for index in 1 ... 21 {
+        let source = "原文 \(index)"
+        model.updateInput(source)
+        #expect(model.beginTranslation())
+        let request = try #require(model.currentRequest())
+        model.complete(
+            TranslationSession.Response(
+                sourceLanguage: chinese,
+                targetLanguage: english,
+                sourceText: source,
+                targetText: "Result \(index)"
+            ),
+            requestID: request.id
+        )
+    }
+
+    #expect(model.history.count == 21)
+    #expect(model.historyTotalPages == 3)
+    #expect(model.hasMultipleHistoryPages)
+    #expect(model.historyCurrentPage == 1)
+    #expect(!model.canGoToPreviousHistoryPage)
+    #expect(model.canGoToNextHistoryPage)
+    #expect(model.currentHistoryPageItems.count == 10)
+    #expect(model.currentHistoryPageItems.first?.translatedText == "Result 21")
+    #expect(model.currentHistoryPageItems.last?.translatedText == "Result 12")
+    #expect(model.historyPageItemRange == 1 ... 10)
+
+    // Navigate to page 2
+    model.goToNextHistoryPage()
+    #expect(model.historyCurrentPage == 2)
+    #expect(model.canGoToPreviousHistoryPage)
+    #expect(model.canGoToNextHistoryPage)
+    #expect(model.currentHistoryPageItems.count == 10)
+    #expect(model.currentHistoryPageItems.first?.translatedText == "Result 11")
+    #expect(model.currentHistoryPageItems.last?.translatedText == "Result 2")
+    #expect(model.historyPageItemRange == 11 ... 20)
+
+    // Navigate to last page (only 1 item) and verify clamping above/below bounds
+    model.goToHistoryPage(99)
+    #expect(model.historyCurrentPage == 3)
+    #expect(!model.canGoToNextHistoryPage)
+    #expect(model.currentHistoryPageItems.count == 1)
+    #expect(model.currentHistoryPageItems.first?.translatedText == "Result 1")
+    #expect(model.historyPageItemRange == 21 ... 21)
+
+    // Deleting the sole item on page 3 clamps back to page 2
+    let lastItemID = try #require(model.currentHistoryPageItems.first?.id)
+    model.deleteHistoryItem(lastItemID)
+    #expect(model.history.count == 20)
+    #expect(model.historyTotalPages == 2)
+    #expect(model.historyCurrentPage == 2)
+    #expect(model.currentHistoryPageItems.count == 10)
+    #expect(model.historyPageItemRange == 11 ... 20)
+
+    // Completing a new translation resets back to page 1 so the newest result is visible
+    model.updateInput("新的一条")
+    #expect(model.beginTranslation())
+    let newestRequest = try #require(model.currentRequest())
+    model.complete(
+        TranslationSession.Response(
+            sourceLanguage: chinese,
+            targetLanguage: english,
+            sourceText: "新的一条",
+            targetText: "Newest"
+        ),
+        requestID: newestRequest.id
+    )
+    #expect(model.historyCurrentPage == 1)
+    #expect(model.currentHistoryPageItems.first?.translatedText == "Newest")
+
+    // Going to page 2 then clearing resets to page 1
+    model.goToHistoryPage(2)
+    #expect(model.historyCurrentPage == 2)
+    model.clearHistory()
+    #expect(model.history.isEmpty)
+    #expect(model.historyCurrentPage == 1)
+    #expect(model.historyTotalPages == 1)
+    #expect(model.currentHistoryPageItems.isEmpty)
+}
+
+@Test func translationHistoryPaginationTokensCompactLargePageCounts() {
+    #expect(
+        TranslationHistoryPaginationToken.tokens(currentPage: 1, totalPages: 5)
+            == [.page(1), .page(2), .page(3), .page(4), .page(5)]
+    )
+    #expect(
+        TranslationHistoryPaginationToken.tokens(currentPage: 1, totalPages: 10)
+            == [.page(1), .page(2), .page(3), .page(4), .ellipsis(1), .page(10)]
+    )
+    #expect(
+        TranslationHistoryPaginationToken.tokens(currentPage: 5, totalPages: 10)
+            == [.page(1), .ellipsis(1), .page(4), .page(5), .page(6), .ellipsis(2), .page(10)]
+    )
+    #expect(
+        TranslationHistoryPaginationToken.tokens(currentPage: 9, totalPages: 10)
+            == [.page(1), .ellipsis(1), .page(7), .page(8), .page(9), .page(10)]
+    )
+}
