@@ -344,6 +344,157 @@ private func makeSolidImage(width: Int, height: Int, value: UInt8) throws -> CGI
     #expect(try rgbaBytes(accumulator.render()).elementsEqual(rgbaBytes(source)))
 }
 
+@Test func longScreenshotStitchesTallPageWithManyIdenticalCardDividers() throws {
+    // Reproduces the single-row anchor failure mode: 30+ identical high-contrast
+    // 1px horizontal dividers on a tall Retina-sized page used to fill all 12
+    // single-row candidates and miss the real overlap.
+    let width = 128
+    let totalHeight = 2400
+    let frameHeight = 1000
+    var pixels = [UInt8](repeating: 28, count: width * totalHeight * 4)
+    for y in 0..<totalHeight {
+        let isDivider = (y % 48 == 0)
+        for x in 0..<width {
+            let offset = (y * width + x) * 4
+            if isDivider {
+                pixels[offset] = 245
+                pixels[offset + 1] = 245
+                pixels[offset + 2] = 245
+            } else {
+                // Unique card body per 48px band
+                let card = y / 48
+                let localY = y % 48
+                let textStart = 8 + ((card * 13) % 24)
+                let textWidth = 24 + ((card * 19 + localY * 3) % 56)
+                if localY >= 12, localY <= 34, localY % 4 == 0, x >= textStart, x < min(width - 8, textStart + textWidth) {
+                    let shade = UInt8(140 + ((card * 23 + x * 7) % 80))
+                    pixels[offset] = shade
+                    pixels[offset + 1] = shade
+                    pixels[offset + 2] = shade
+                }
+            }
+            pixels[offset + 3] = 255
+        }
+    }
+
+    let source = try makeImage(width: width, height: totalHeight, pixels: pixels)
+    let first = try crop(source, y: 0, height: frameHeight)
+    let second = try crop(source, y: 375, height: frameHeight)
+    let third = try crop(source, y: 760, height: frameHeight)
+    let fourth = try crop(source, y: 1400, height: frameHeight)
+
+    let accumulator = try LongScreenshotAccumulator(firstFrame: first)
+    let r2 = try accumulator.append(second, preferredDirection: .downward)
+    let r3 = try accumulator.append(third, preferredDirection: .downward)
+    let r4 = try accumulator.append(fourth, preferredDirection: .downward)
+
+    #expect(r2.overlapPixels == 625)
+    #expect(r3.overlapPixels == 615)
+    #expect(r4.overlapPixels == 360)
+    #expect(accumulator.outputHeight == totalHeight)
+    #expect(try rgbaBytes(accumulator.render()).elementsEqual(rgbaBytes(source)))
+}
+
+@Test func longScreenshotStitchesSparseDarkModeChatWithSmallScrollSteps() throws {
+    // Reproduces dark-mode / sparse-background pages where 90%+ of pixels are
+    // uniform background and only short unique text bars move.
+    let width = 128
+    let totalHeight = 900
+    let frameHeight = 500
+    var pixels = [UInt8](repeating: 22, count: width * totalHeight * 4)
+    for message in 0..<18 {
+        let baseY = 20 + message * 48
+        let barLength = 18 + ((message * 29) % 72)
+        let leftAligned = (message % 2 == 0)
+        let startX = leftAligned ? 10 : (width - 10 - barLength)
+        for dy in 0..<8 {
+            let y = baseY + dy
+            guard y < totalHeight else { continue }
+            for x in startX..<(startX + barLength) {
+                let offset = (y * width + x) * 4
+                let tone = UInt8(180 + ((message * 11 + x * 5) % 60))
+                pixels[offset] = tone
+                pixels[offset + 1] = tone
+                pixels[offset + 2] = tone
+                pixels[offset + 3] = 255
+            }
+        }
+    }
+    for pixel in 0..<(width * totalHeight) {
+        pixels[pixel * 4 + 3] = 255
+    }
+
+    let source = try makeImage(width: width, height: totalHeight, pixels: pixels)
+    let first = try crop(source, y: 0, height: frameHeight)
+    let second = try crop(source, y: 40, height: frameHeight)
+    let third = try crop(source, y: 200, height: frameHeight)
+    let fourth = try crop(source, y: 400, height: frameHeight)
+
+    let accumulator = try LongScreenshotAccumulator(firstFrame: first)
+    let r2 = try accumulator.append(second, preferredDirection: .downward)
+    let r3 = try accumulator.append(third, preferredDirection: .downward)
+    let r4 = try accumulator.append(fourth, preferredDirection: .downward)
+
+    #expect(r2.overlapPixels == 460)
+    #expect(r3.overlapPixels == 340)
+    #expect(r4.overlapPixels == 300)
+    #expect(accumulator.outputHeight == totalHeight)
+}
+
+@Test func longScreenshotStitchesSmoothRetinaContentWithStickyHeaderAndScrollbar() throws {
+    // Reproduces Retina 2x smooth gradients/anti-aliased blocks plus a static
+    // 48px top header and a moving right-hand scrollbar thumb.
+    let width = 128
+    let frameHeight = 700
+    let headerHeight = 48
+
+    func makeFrame(scrollOffset: Int, scrollbarY: Int) throws -> CGImage {
+        var pixels = [UInt8](repeating: 0, count: width * frameHeight * 4)
+        for y in 0..<frameHeight {
+            let contentY = scrollOffset + y
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                if y < headerHeight {
+                    // Fixed sticky header stays identical across scroll frames
+                    pixels[offset] = 44
+                    pixels[offset + 1] = 44
+                    pixels[offset + 2] = 50
+                } else if x >= width - 6, y >= scrollbarY, y < scrollbarY + 90 {
+                    // Moving macOS scrollbar thumb
+                    pixels[offset] = 175
+                    pixels[offset + 1] = 175
+                    pixels[offset + 2] = 180
+                } else {
+                    // Smooth Retina-scale bands (thick 6px anti-aliased strokes)
+                    let block = contentY / 18
+                    let wave = Int((sin(Double(contentY) * 0.045 + Double(x) * 0.07) + 1) * 90)
+                    let stripe = ((block * 37 + (x / 4) * 19) % 70)
+                    let value = UInt8(min(255, max(0, 30 + wave + stripe / 2)))
+                    pixels[offset] = value
+                    pixels[offset + 1] = value
+                    pixels[offset + 2] = value
+                }
+                pixels[offset + 3] = 255
+            }
+        }
+        return try makeImage(width: width, height: frameHeight, pixels: pixels)
+    }
+
+    let first = try makeFrame(scrollOffset: 0, scrollbarY: 80)
+    let second = try makeFrame(scrollOffset: 240, scrollbarY: 220)
+    let third = try makeFrame(scrollOffset: 510, scrollbarY: 390)
+
+    let accumulator = try LongScreenshotAccumulator(firstFrame: first)
+    let r2 = try accumulator.append(second, preferredDirection: .downward)
+    let r3 = try accumulator.append(third, preferredDirection: .downward)
+
+    #expect(r2.overlapPixels == frameHeight - 240)
+    #expect(r3.overlapPixels == frameHeight - 270)
+    #expect(r2.confidence > 0.96)
+    #expect(r3.confidence > 0.96)
+    #expect(accumulator.outputHeight == frameHeight + 510)
+}
+
 private enum LongScreenshotTestImageError: Error {
     case imageCreationFailed
     case cropFailed

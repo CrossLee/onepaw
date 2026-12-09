@@ -12,13 +12,13 @@ public struct LongScreenshotLimits: Equatable, Sendable {
     public let duplicateMeanDifference: Double
 
     public init(
-        maximumPixelCount: Int = 20_000_000,
-        maximumHeight: Int = 20_000,
+        maximumPixelCount: Int = 64_000_000,
+        maximumHeight: Int = 40_000,
         minimumOverlapPixels: Int = 24,
         minimumNewContentPixels: Int = 8,
         sampleWidth: Int = 64,
         maximumMeanDifference: Double = 0.08,
-        duplicateMeanDifference: Double = 0.012
+        duplicateMeanDifference: Double = 0.003
     ) {
         self.maximumPixelCount = max(1, maximumPixelCount)
         self.maximumHeight = max(1, maximumHeight)
@@ -115,24 +115,65 @@ public final class LongScreenshotAccumulator {
         let height: Int
         let sampleWidth: Int
         let luminance: [UInt8]
+        let informativeRows: [Int]
 
         func rowDifference(to other: FrameAnalysis, row: Int, otherRow: Int) -> Double {
             let firstOffset = row * sampleWidth
             let secondOffset = otherRow * sampleWidth
+            let count = sampleWidth
             var difference = 0
-            for column in 0..<sampleWidth {
-                difference += abs(
-                    Int(luminance[firstOffset + column])
-                        - Int(other.luminance[secondOffset + column])
-                )
+            luminance.withUnsafeBufferPointer { firstBuffer in
+                other.luminance.withUnsafeBufferPointer { secondBuffer in
+                    var column = 0
+                    while column < count {
+                        let delta = Int(firstBuffer[firstOffset + column])
+                            - Int(secondBuffer[secondOffset + column])
+                        difference += delta < 0 ? -delta : delta
+                        column += 1
+                    }
+                }
             }
-            return Double(difference) / Double(sampleWidth * 255)
+            return Double(difference) / Double(count * 255)
+        }
+
+        func informativeRowIndexRange(in range: Range<Int>) -> Range<Int> {
+            guard !informativeRows.isEmpty, range.lowerBound < range.upperBound else {
+                return 0..<0
+            }
+            let start = lowerBoundIndex(for: range.lowerBound)
+            let end = lowerBoundIndex(for: range.upperBound)
+            return start..<end
+        }
+
+        private func lowerBoundIndex(for value: Int) -> Int {
+            var low = 0
+            var high = informativeRows.count
+            while low < high {
+                let mid = (low + high) / 2
+                if informativeRows[mid] < value {
+                    low = mid + 1
+                } else {
+                    high = mid
+                }
+            }
+            return low
         }
     }
 
-    private struct OverlapCandidate {
+    private struct OverlapScore {
+        let difference: Double
+        let fullDifference: Double
+        let informativeRowCount: Int
+    }
+
+    private struct CoarseCandidate {
         let overlap: Int
-        let anchorDifference: Double
+        let score: OverlapScore
+    }
+
+    private struct StaticMargins {
+        let top: Int
+        let bottom: Int
     }
 
     private struct OverlapMatch {
@@ -540,11 +581,31 @@ public final class LongScreenshotAccumulator {
         guard createdContext else {
             throw LongScreenshotStitchError.imageSamplingFailed
         }
+        var informativeRows: [Int] = []
+        informativeRows.reserveCapacity(image.height / 2)
+        luminance.withUnsafeBufferPointer { buffer in
+            for row in 0..<image.height {
+                let offset = row * sampleWidth
+                var minimum = 255
+                var maximum = 0
+                var column = 0
+                while column < sampleWidth {
+                    let value = Int(buffer[offset + column])
+                    if value < minimum { minimum = value }
+                    if value > maximum { maximum = value }
+                    column += 1
+                }
+                if maximum - minimum >= 6 {
+                    informativeRows.append(row)
+                }
+            }
+        }
         return FrameAnalysis(
             width: image.width,
             height: image.height,
             sampleWidth: sampleWidth,
-            luminance: luminance
+            luminance: luminance,
+            informativeRows: informativeRows
         )
     }
 
@@ -573,164 +634,284 @@ public final class LongScreenshotAccumulator {
         limits: LongScreenshotLimits
     ) throws -> OverlapMatch {
         let commonHeight = min(previous.height, next.height)
-        let adaptiveMinimum = max(limits.minimumOverlapPixels, commonHeight / 30)
+        let adaptiveMinimum = max(limits.minimumOverlapPixels, min(64, commonHeight / 30))
         let maximumOverlap = commonHeight - limits.minimumNewContentPixels
         guard adaptiveMinimum <= maximumOverlap else {
             throw LongScreenshotStitchError.insufficientOverlap
         }
 
-        let shallowAnchor = mostDistinctiveRow(
-            in: next,
-            rowCount: min(adaptiveMinimum, 96)
-        )
-        let broadAnchor = mostDistinctiveRow(
-            in: next,
-            rowCount: min(maximumOverlap, max(adaptiveMinimum, next.height / 3))
-        )
-        let anchors = Array(Set([shallowAnchor, broadAnchor])).sorted()
-        var candidatesByOverlap: [Int: OverlapCandidate] = [:]
-        candidatesByOverlap.reserveCapacity(24)
+        let staticMargins = detectStaticMargins(previous: previous, next: next)
+        let frameHasContent = !previous.informativeRows.isEmpty || !next.informativeRows.isEmpty
 
-        for anchorRow in anchors {
-            let firstOverlap = max(adaptiveMinimum, anchorRow + 1)
-            guard firstOverlap <= maximumOverlap else { continue }
-            var anchorCandidates: [OverlapCandidate] = []
-            anchorCandidates.reserveCapacity(12)
-            for overlap in firstOverlap...maximumOverlap {
-                let previousRow = previous.height - overlap + anchorRow
-                guard previousRow >= 0, previousRow < previous.height else { continue }
-                let difference = previous.rowDifference(
-                    to: next,
-                    row: previousRow,
-                    otherRow: anchorRow
-                )
-                insertCandidate(
-                    OverlapCandidate(overlap: overlap, anchorDifference: difference),
-                    into: &anchorCandidates,
-                    maximumCount: 12
-                )
+        // Stage 1: Exhaustive 1px-resolution multi-row scan across every valid
+        // overlap using up to 8 informative rows (~0.5–1.5ms even on tall
+        // Retina frames). Never skips sharp 1px text/divider valleys and
+        // ignores pure blank-on-blank slivers when the frame carries real
+        // content.
+        var coarseCandidates: [CoarseCandidate] = []
+        coarseCandidates.reserveCapacity(maximumOverlap - adaptiveMinimum + 1)
+        for overlap in adaptiveMinimum...maximumOverlap {
+            let score = overlapDifference(
+                previous: previous,
+                next: next,
+                overlap: overlap,
+                maximumSampleRows: 8,
+                staticMargins: staticMargins
+            )
+            if frameHasContent && score.informativeRowCount == 0 {
+                continue
             }
-            for candidate in anchorCandidates {
-                if let existing = candidatesByOverlap[candidate.overlap],
-                   existing.anchorDifference <= candidate.anchorDifference {
-                    continue
-                }
-                candidatesByOverlap[candidate.overlap] = candidate
-            }
+            coarseCandidates.append(CoarseCandidate(overlap: overlap, score: score))
         }
-        let candidates = Array(candidatesByOverlap.values)
-        guard !candidates.isEmpty else {
+
+        guard !coarseCandidates.isEmpty else {
             throw LongScreenshotStitchError.insufficientOverlap
         }
 
-        let scored = candidates.map { candidate in
-            let detailedDifference = overlapDifference(
-                previous: previous,
-                next: next,
-                overlap: candidate.overlap
-            )
-            let combinedDifference = detailedDifference * 0.9
-                + candidate.anchorDifference * 0.1
-            return (candidate.overlap, combinedDifference)
+        // Select up to 16 well-separated valleys so one broad Retina
+        // correlation basin cannot consume all refinement slots.
+        let sortedCoarse = coarseCandidates.sorted { first, second in
+            if abs(first.score.difference - second.score.difference) < 0.000_001 {
+                return first.overlap > second.overlap
+            }
+            return first.score.difference < second.score.difference
         }
-        // Frequent captures should reveal only a relatively small new strip.
+        let valleySeparation = max(6, min(14, commonHeight / 100))
+        var selectedPeaks: [Int] = []
+        selectedPeaks.reserveCapacity(16)
+        for candidate in sortedCoarse {
+            if selectedPeaks.allSatisfy({ abs($0 - candidate.overlap) >= valleySeparation }) {
+                selectedPeaks.append(candidate.overlap)
+                if selectedPeaks.count >= 16 {
+                    break
+                }
+            }
+        }
+
+        // Stage 2: High-density 64-row verification around every selected peak
+        // (and its immediate ±2px neighbors).
+        var refinedByOverlap: [Int: OverlapScore] = [:]
+        refinedByOverlap.reserveCapacity(selectedPeaks.count * 5)
+        for peak in selectedPeaks {
+            let lower = max(adaptiveMinimum, peak - 2)
+            let upper = min(maximumOverlap, peak + 2)
+            for candidateOverlap in lower...upper where refinedByOverlap[candidateOverlap] == nil {
+                let score = overlapDifference(
+                    previous: previous,
+                    next: next,
+                    overlap: candidateOverlap,
+                    maximumSampleRows: 64,
+                    staticMargins: staticMargins
+                )
+                if frameHasContent && score.informativeRowCount == 0 {
+                    continue
+                }
+                refinedByOverlap[candidateOverlap] = score
+            }
+        }
+
         // Prefer the largest overlap when two offsets have the same score so
         // repeated table/list rows cannot make an arbitrary dictionary order
         // decide the seam.
-        let ranked = scored.sorted { first, second in
-            if abs(first.1 - second.1) < 0.000_001 {
-                return first.0 > second.0
+        let ranked = refinedByOverlap
+            .map { (overlap: $0.key, score: $0.value) }
+            .sorted { first, second in
+                if abs(first.score.difference - second.score.difference) < 0.000_001 {
+                    if abs(first.score.fullDifference - second.score.fullDifference) < 0.000_001 {
+                        return first.overlap > second.overlap
+                    }
+                    return first.score.fullDifference < second.score.fullDifference
+                }
+                return first.score.difference < second.score.difference
             }
-            return first.1 < second.1
-        }
         guard let best = ranked.first else {
             throw LongScreenshotStitchError.insufficientOverlap
         }
 
-        var confidence = min(max(1 - best.1, 0), 1)
-        guard best.1 <= limits.maximumMeanDifference else {
+        var confidence = min(max(1 - best.score.difference, 0), 1)
+        guard best.score.difference <= limits.maximumMeanDifference else {
             throw LongScreenshotStitchError.lowConfidence(confidence)
         }
-        if let runnerUp = ranked.dropFirst().first(where: { abs($0.0 - best.0) > 2 }),
-           runnerUp.1 - best.1 < 0.006 {
-            if best.1 <= 0.015 {
-                throw LongScreenshotStitchError.ambiguousOverlap
+
+        // Stage 3: Peak-width & sparse-content aware ambiguity check.
+        // Ignore neighbors inside the same Retina anti-aliasing correlation
+        // basin, and require a competing seam to be both close in absolute
+        // difference AND comparable in relative error so sparse dark/light
+        // pages with wide uniform backgrounds are not falsely rejected.
+        let peakExclusionRadius = max(6, min(14, commonHeight / 100))
+        if let runnerUp = ranked.dropFirst().first(where: {
+            abs($0.overlap - best.overlap) >= peakExclusionRadius
+        }) {
+            let absoluteMargin = runnerUp.score.difference - best.score.difference
+            let isRelativelyClose = best.score.difference <= 0.000_5
+                ? runnerUp.score.difference < 0.001_5
+                : runnerUp.score.difference < best.score.difference * 1.35
+            if absoluteMargin < 0.006 && isRelativelyClose {
+                if best.score.difference <= 0.015 {
+                    throw LongScreenshotStitchError.ambiguousOverlap
+                }
+                confidence = min(confidence, 0.79)
+                throw LongScreenshotStitchError.lowConfidence(confidence)
             }
-            confidence = min(confidence, 0.79)
-            throw LongScreenshotStitchError.lowConfidence(confidence)
         }
+
         return OverlapMatch(
-            overlapPixels: best.0,
+            overlapPixels: best.overlap,
             confidence: confidence,
-            meanDifference: best.1
+            meanDifference: best.score.difference
         )
     }
 
-    private static func mostDistinctiveRow(
-        in frame: FrameAnalysis,
-        rowCount: Int
-    ) -> Int {
-        guard rowCount > 1 else { return 0 }
-        var bestRow = 0
-        var bestRange = -1
-        for row in 0..<rowCount {
-            let offset = row * frame.sampleWidth
-            var minimum = 255
-            var maximum = 0
-            for column in 0..<frame.sampleWidth {
-                let value = Int(frame.luminance[offset + column])
-                minimum = min(minimum, value)
-                maximum = max(maximum, value)
-            }
-            let range = maximum - minimum
-            if range > bestRange {
-                bestRange = range
-                bestRow = row
-            }
+    /// Detects stationary top/bottom bands (e.g. sticky headers, toolbars, or
+    /// input bars accidentally included in the capture region) so they do not
+    /// skew overlap scoring while leaving clean scrolling regions untouched.
+    private static func detectStaticMargins(
+        previous: FrameAnalysis,
+        next: FrameAnalysis
+    ) -> StaticMargins {
+        guard previous.height == next.height, previous.height >= 80 else {
+            return StaticMargins(top: 0, bottom: 0)
         }
-        return bestRow
-    }
+        let maxMargin = previous.height / 4
+        let staticThreshold = 0.004
 
-    private static func insertCandidate(
-        _ candidate: OverlapCandidate,
-        into candidates: inout [OverlapCandidate],
-        maximumCount: Int
-    ) {
-        if candidates.count < maximumCount {
-            candidates.append(candidate)
-            return
+        var top = 0
+        while top < maxMargin,
+              previous.rowDifference(to: next, row: top, otherRow: top) <= staticThreshold {
+            top += 1
         }
-        guard let worstIndex = candidates.indices.max(
-            by: { candidates[$0].anchorDifference < candidates[$1].anchorDifference }
-        ), candidate.anchorDifference < candidates[worstIndex].anchorDifference else {
-            return
+
+        var bottom = 0
+        while bottom < maxMargin {
+            let row = previous.height - 1 - bottom
+            if previous.rowDifference(to: next, row: row, otherRow: row) <= staticThreshold {
+                bottom += 1
+            } else {
+                break
+            }
         }
-        candidates[worstIndex] = candidate
+
+        // Only treat small edges as static margins if the strip is substantial
+        // (>= 8px) so single incidental matching rows don't trim clean frames.
+        return StaticMargins(
+            top: top >= 8 ? top : 0,
+            bottom: bottom >= 8 ? bottom : 0
+        )
     }
 
     private static func overlapDifference(
         previous: FrameAnalysis,
         next: FrameAnalysis,
-        overlap: Int
-    ) -> Double {
-        let verificationRows = min(64, overlap)
+        overlap: Int,
+        maximumSampleRows: Int,
+        staticMargins: StaticMargins
+    ) -> OverlapScore {
+        // Compute active interior range inside `[0 ..< overlap]` excluding any
+        // stationary top band of `next` or bottom band of `previous`, as long
+        // as at least half of the overlap remains available for matching.
+        let lowerBound: Int
+        let upperBound: Int
+        let trimmedLower = staticMargins.top
+        let trimmedUpper = overlap - staticMargins.bottom
+        if trimmedUpper - trimmedLower >= max(12, overlap / 2) {
+            lowerBound = trimmedLower
+            upperBound = trimmedUpper
+        } else {
+            lowerBound = 0
+            upperBound = overlap
+        }
+
+        let span = max(1, upperBound - lowerBound)
+        let prevBase = previous.height - overlap
+        let nextInfoRange = next.informativeRowIndexRange(in: lowerBound..<upperBound)
+        let prevInfoRange = previous.informativeRowIndexRange(
+            in: (prevBase + lowerBound)..<(prevBase + upperBound)
+        )
+        let informativeRowCount = nextInfoRange.count + prevInfoRange.count
+
         var rowDifferences: [Double] = []
-        rowDifferences.reserveCapacity(verificationRows)
-        for index in 0..<verificationRows {
-            let nextRow = evenlySpacedIndex(index, count: verificationRows, upperBound: overlap)
-            let previousRow = previous.height - overlap + nextRow
-            rowDifferences.append(
-                previous.rowDifference(to: next, row: previousRow, otherRow: nextRow)
+        rowDifferences.reserveCapacity(maximumSampleRows)
+
+        // Prioritize informative (non-blank) rows from BOTH frames so sparse
+        // dark-mode / whitespace-heavy UIs compare actual text & graphics
+        // rather than averaging blank background rows.
+        let halfBudget = max(4, maximumSampleRows / 2)
+        if !nextInfoRange.isEmpty {
+            let count = min(halfBudget, nextInfoRange.count)
+            for index in 0..<count {
+                let infoIndex = nextInfoRange.lowerBound + evenlySpacedIndex(
+                    index,
+                    count: count,
+                    upperBound: nextInfoRange.count
+                )
+                let nextRow = next.informativeRows[infoIndex]
+                rowDifferences.append(
+                    previous.rowDifference(to: next, row: prevBase + nextRow, otherRow: nextRow)
+                )
+            }
+        }
+        if !prevInfoRange.isEmpty {
+            let count = min(halfBudget, prevInfoRange.count)
+            for index in 0..<count {
+                let infoIndex = prevInfoRange.lowerBound + evenlySpacedIndex(
+                    index,
+                    count: count,
+                    upperBound: prevInfoRange.count
+                )
+                let prevRow = previous.informativeRows[infoIndex]
+                let nextRow = prevRow - prevBase
+                rowDifferences.append(
+                    previous.rowDifference(to: next, row: prevRow, otherRow: nextRow)
+                )
+            }
+        }
+
+        // Only fall back to evenly spaced rows when the overlap has NO
+        // informative rows at all (e.g. completely uniform solid-color frames).
+        // Never dilute a few mismatching content rows with blank-on-blank rows.
+        if rowDifferences.isEmpty {
+            let fallbackCount = min(maximumSampleRows, span)
+            for index in 0..<fallbackCount {
+                let nextRow = lowerBound + evenlySpacedIndex(
+                    index,
+                    count: fallbackCount,
+                    upperBound: span
+                )
+                rowDifferences.append(
+                    previous.rowDifference(to: next, row: prevBase + nextRow, otherRow: nextRow)
+                )
+            }
+        }
+
+        guard !rowDifferences.isEmpty else {
+            return OverlapScore(
+                difference: 1,
+                fullDifference: 1,
+                informativeRowCount: informativeRowCount
             )
         }
 
-        // A scrollbar thumb, caret, sticky control, or transient mouse pointer
-        // can alter a few rows. Dropping the noisiest sixth keeps those local
-        // changes from defeating an otherwise exact overlap while still
-        // requiring most sampled rows to agree.
+        // Only trim the noisiest eighth (12.5%) when enough content rows are
+        // present so a single mismatching row in a tiny overlap cannot be
+        // discarded as noise. Retain the untrimmed mean as a tie-breaker so
+        // pixel-exact alignment always beats a ±1px edge shift on solid boxes.
         rowDifferences.sort()
-        let retainedCount = max(1, rowDifferences.count * 5 / 6)
-        return rowDifferences.prefix(retainedCount).reduce(0, +) / Double(retainedCount)
+        let retainedCount = rowDifferences.count >= 8
+            ? max(1, (rowDifferences.count * 7 + 4) / 8)
+            : rowDifferences.count
+        var trimmedSum = 0.0
+        for index in 0..<retainedCount {
+            trimmedSum += rowDifferences[index]
+        }
+        var fullSum = trimmedSum
+        for index in retainedCount..<rowDifferences.count {
+            fullSum += rowDifferences[index]
+        }
+        return OverlapScore(
+            difference: trimmedSum / Double(retainedCount),
+            fullDifference: fullSum / Double(rowDifferences.count),
+            informativeRowCount: informativeRowCount
+        )
     }
 
     private static func evenlySpacedIndex(

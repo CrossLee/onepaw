@@ -50,7 +50,12 @@ final class LongScreenshotCoordinator {
     }
 
     private let limits: LongScreenshotLimits
-    private var scheduler = LongScreenshotCaptureScheduler()
+    private var scheduler = LongScreenshotCaptureScheduler(
+        configuration: .init(
+            throttleInterval: 0.075,
+            trailingInterval: 0.18
+        )
+    )
     private var schedulerSessionID: LongScreenshotCaptureScheduler.SessionID?
     private var accumulator: LongScreenshotAccumulator?
     private var captureFrame: CaptureFrame?
@@ -229,19 +234,12 @@ final class LongScreenshotCoordinator {
         }
 
         // AppKit already delivers scrollingDelta in the user's configured
-        // scrolling semantics. Do not invert it a second time for natural
-        // scrolling devices.
+        // scrolling semantics. Only infer an initial direction hint before
+        // pixel stitching locks the real visual direction; do not flash false
+        // reverse warnings during minor rollbacks or inverted mouse wheels.
         let normalizedY = event.deltaY
-        if abs(normalizedY) >= 0.05 {
-            let eventDirection: LongScreenshotScrollDirection = normalizedY < 0
-                ? .downward
-                : .upward
-            if let preferredDirection, preferredDirection != eventDirection {
-                let directionName = preferredDirection == .downward ? "向下" : "向上"
-                overlayModel?.errorMessage = "已锁定\(directionName)拼接；反向滚动不会加入结果。"
-            } else if preferredDirection == nil {
-                preferredDirection = eventDirection
-            }
+        if abs(normalizedY) >= 0.05, accumulator?.direction == nil, preferredDirection == nil {
+            preferredDirection = normalizedY < 0 ? .downward : .upward
         }
 
         let actions = scheduler.handleScroll(
