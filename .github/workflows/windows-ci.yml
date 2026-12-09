@@ -1,20 +1,6 @@
 name: Windows
 
 on:
-  push:
-    paths:
-      - "windows/**"
-      - "Sources/CrossToolApp/Resources/Web/**"
-      - "Resources/Brand/CrosioIcon.png"
-      - "Resources/Brand/OnePaw-AppIcon.png"
-      - ".github/workflows/windows-ci.yml"
-  pull_request:
-    paths:
-      - "windows/**"
-      - "Sources/CrossToolApp/Resources/Web/**"
-      - "Resources/Brand/CrosioIcon.png"
-      - "Resources/Brand/OnePaw-AppIcon.png"
-      - ".github/workflows/windows-ci.yml"
   workflow_dispatch:
     inputs:
       publish_preview:

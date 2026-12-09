@@ -115,30 +115,13 @@ final class ScreenRegionSelectionCoordinator: NSObject, NSWindowDelegate {
                 self?.finish(with: .failure(ScreenRegionSelectionError.cancelled))
             }
 
-            let window = ScreenRegionSelectionWindow(
-                contentRect: screen.frame,
-                styleMask: [.borderless],
-                backing: .buffered,
-                defer: false,
-                screen: screen
+            // Use the 4-argument initializer because `screen.frame` is already
+            // in global AppKit screen coordinates. Passing `screen: screen`
+            // alongside `contentRect: screen.frame` adds `screen.frame.origin`
+            // a second time and pushes secondary-display overlays off-screen.
+            let window = ScreenRegionSelectionWindow.makeOverlayWindow(
+                for: screen.frame
             )
-            window.backgroundColor = .clear
-            window.isOpaque = false
-            window.hasShadow = false
-            window.level = .screenSaver
-            window.collectionBehavior = [
-                .canJoinAllSpaces,
-                .fullScreenAuxiliary,
-                .stationary,
-                .ignoresCycle
-            ]
-            window.isReleasedWhenClosed = false
-            window.tabbingMode = .disallowed
-            // The overlay is closed before any frame is captured, and the SCK
-            // filter already excludes OnePaw's own windows. Keeping it
-            // shareable also lets macOS accessibility/automation tools see the
-            // selector instead of treating the screen as windowless.
-            window.sharingType = .readOnly
             window.delegate = self
             window.contentView = overlayView
             window.onCancel = { [weak self] in
@@ -162,6 +145,7 @@ final class ScreenRegionSelectionCoordinator: NSObject, NSWindowDelegate {
         // object identity, which is not stable when the screen list refreshes.
         for index in selectionWindows.indices where index != preferredIndex {
             selectionWindows[index].orderFrontRegardless()
+            selectionWindows[index].invalidateCursorRects(for: selectionViews[index])
         }
         let preferredWindow = selectionWindows[preferredIndex]
         let preferredView = selectionViews[preferredIndex]
@@ -339,11 +323,44 @@ final class AppKitScreenRegionSelectionCursorDriver: ScreenRegionSelectionCursor
 }
 
 @MainActor
-private final class ScreenRegionSelectionWindow: NSWindow {
+final class ScreenRegionSelectionWindow: NSWindow {
     var onCancel: (() -> Void)?
+
+    static func makeOverlayWindow(for screenFrame: NSRect) -> ScreenRegionSelectionWindow {
+        let window = ScreenRegionSelectionWindow(
+            contentRect: screenFrame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.hasShadow = false
+        window.level = .screenSaver
+        window.collectionBehavior = [
+            .canJoinAllSpaces,
+            .fullScreenAuxiliary,
+            .stationary,
+            .ignoresCycle
+        ]
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        // The overlay is closed before any frame is captured, and the SCK
+        // filter already excludes OnePaw's own windows. Keeping it shareable
+        // also lets macOS accessibility/automation tools see the selector.
+        window.sharingType = .readOnly
+        window.setFrame(screenFrame, display: false)
+        return window
+    }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        // Keep full-screen borderless overlays pinned to the exact display bounds
+        // (including menu bar area on secondary monitors).
+        frameRect
+    }
 
     override func cancelOperation(_ sender: Any?) {
         onCancel?()
@@ -359,6 +376,7 @@ private final class ScreenRegionSelectionView: NSView {
     private var dragAnchor: CGPoint?
     private var selectionRect: CGRect?
     private let minimumSelectionLength: CGFloat = 4
+    private var pointerTrackingArea: NSTrackingArea?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -366,7 +384,34 @@ private final class ScreenRegionSelectionView: NSView {
         true
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerTrackingArea {
+            removeTrackingArea(pointerTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        pointerTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if let window, !window.isKeyWindow {
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(self)
+        }
+        NSCursor.crosshair.set()
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if let window, !window.isKeyWindow {
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(self)
+        }
         let point = clampedPoint(convert(event.locationInWindow, from: nil))
         dragAnchor = point
         selectionRect = CGRect(origin: point, size: .zero)

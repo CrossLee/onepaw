@@ -54,16 +54,20 @@ struct ScreenshotEditorView: View {
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
-                    // Bottom floating contextual style HUD + bottom-right zoom pill
+                    // Bottom floating HUD: centered style pill + zoom pill with zero overlap
                     VStack {
                         Spacer()
-                        ZStack {
-                            floatingStylePill
-                            HStack {
-                                Spacer()
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) {
+                                floatingStylePill
+                                zoomControlPill
+                            }
+                            VStack(spacing: 6) {
+                                floatingStylePill
                                 zoomControlPill
                             }
                         }
+                        .frame(maxWidth: .infinity)
                         .padding(.horizontal, 14)
                         .padding(.bottom, 12)
                     }
@@ -139,6 +143,12 @@ struct ScreenshotEditorView: View {
                 .keyboardShortcut("0", modifiers: .command)
             Button("") { model.setActualSizeZoom() }
                 .keyboardShortcut("1", modifiers: .command)
+            Button("") {
+                if !model.cancelTextEditing() && !model.cancelPendingCrop() {
+                    model.requestClose?()
+                }
+            }
+            .keyboardShortcut(.cancelAction)
             if model.pendingCrop != nil {
                 Button("") { _ = model.applyPendingCrop() }
                     .keyboardShortcut(.return, modifiers: [])
@@ -406,7 +416,8 @@ struct ScreenshotEditorView: View {
                 supportsOpacity: false
             )
             .labelsHidden()
-            .frame(width: 22, height: 22)
+            .fixedSize()
+            .padding(.leading, 3)
             .help("自定义颜色")
         }
     }
@@ -573,22 +584,23 @@ struct ScreenshotEditorView: View {
     private var zoomControlPill: some View {
         let percent = Int((effectiveZoomScale * 100).rounded())
         return HStack(spacing: 5) {
-            Text("\(model.pixelWidth)×\(model.pixelHeight)")
-                .font(.system(size: 10.5, design: .monospaced))
+            Text("\(String(model.pixelWidth))×\(String(model.pixelHeight))")
+                .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(OnePaneTheme.ink3)
                 .padding(.trailing, 3)
 
             Rectangle()
                 .fill(OnePaneTheme.hairline)
-                .frame(width: 1, height: 12)
+                .frame(width: 1, height: 16)
 
             Button {
                 model.zoomOut(from: effectiveZoomScale)
             } label: {
                 Image(systemName: "minus")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(OnePaneTheme.ink2)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("缩小（⌘-）")
@@ -601,9 +613,10 @@ struct ScreenshotEditorView: View {
                 }
             } label: {
                 Text(model.zoomScale == nil ? "适配 \(percent)%" : "\(percent)%")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(model.zoomScale == nil ? OnePaneTheme.ink2 : OnePaneTheme.gold)
-                    .frame(minWidth: 44)
+                    .fixedSize()
+                    .frame(minWidth: 48)
             }
             .buttonStyle(.plain)
             .help(model.zoomScale == nil ? "切换至 100% 原始比例（⌘1）" : "切换回适应窗口（⌘0）")
@@ -612,25 +625,26 @@ struct ScreenshotEditorView: View {
                 model.zoomIn(from: effectiveZoomScale)
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(OnePaneTheme.ink2)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("放大（⌘+）")
         }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
+        .padding(.horizontal, 12)
+        .frame(height: 38)
         .background(
             Capsule(style: .continuous)
-                .fill(Color(red: 0.11, green: 0.10, blue: 0.085).opacity(0.88))
+                .fill(Color(red: 0.11, green: 0.10, blue: 0.085).opacity(0.92))
         )
         .overlay {
             Capsule(style: .continuous)
                 .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.32), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.38), radius: 14, y: 5)
     }
 
     // MARK: - Dark Warm Espresso OCR Inspector Drawer

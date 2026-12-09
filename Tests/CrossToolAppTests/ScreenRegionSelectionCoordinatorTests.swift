@@ -124,6 +124,22 @@ struct ScreenRegionSelectionCoordinatorTests {
         #expect(driver.invalidationCount == 2)
         #expect(driver.crosshairSetCount == 2)
     }
+
+    @MainActor
+    @Test("Secondary display overlays keep exact global coordinates without double-offsetting origin")
+    func secondaryDisplayOverlayPreservesGlobalFrame() {
+        _ = NSApplication.shared
+        let frames = [
+            NSRect(x: 1_728, y: 0, width: 2_560, height: 1_440),
+            NSRect(x: -2_560, y: 120, width: 2_560, height: 1_440),
+        ]
+
+        for expectedFrame in frames {
+            let window = ScreenRegionSelectionWindow.makeOverlayWindow(for: expectedFrame)
+            defer { window.orderOut(nil) }
+            #expect(window.frame == expectedFrame)
+        }
+    }
 }
 
 @MainActor

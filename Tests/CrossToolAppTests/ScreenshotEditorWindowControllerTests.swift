@@ -557,6 +557,38 @@ struct ScreenshotEditorWindowControllerTests {
         #expect(model.pixelHeight == 150)
     }
 
+    @Test("Escape closes the screenshot editor directly when not editing text or cropping")
+    func escapeCancelOperationClosesEditorWindowWhenIdle() {
+        _ = NSApplication.shared
+        let window = ScreenshotEditorWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.orderOut(nil) }
+
+        var cancelledText = false
+        window.isTextAnnotationEditing = { true }
+        window.onCancelTextEditing = {
+            cancelledText = true
+            return true
+        }
+        window.orderFront(nil)
+        #expect(window.isVisible)
+
+        // While editing text/crop, Escape cancels that draft instead of closing the window.
+        window.cancelOperation(nil)
+        #expect(cancelledText)
+        #expect(window.isVisible)
+
+        // Once idle, Escape closes the editor window immediately.
+        window.isTextAnnotationEditing = { false }
+        window.cancelOperation(nil)
+        #expect(!window.isVisible)
+    }
+
     private func makeKeyEvent(
         type: NSEvent.EventType = .keyDown,
         modifierFlags: NSEvent.ModifierFlags = [],

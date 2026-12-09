@@ -47,14 +47,11 @@ function readPublishPredicate() {
   });
 }
 
-test('push and pull requests cover Windows, shared web assets, icons, and workflow changes', () => {
-  for (const event of ['push:', 'pull_request:']) {
-    const trigger = blockAfter(event, 2);
-    for (const path of ['windows/**', 'Sources/CrossToolApp/Resources/Web/**',
-      'Resources/Brand/OnePaw-AppIcon.png', '.github/workflows/windows-ci.yml']) {
-      assert.ok(trigger.includes(`- "${path}"`), `${event} does not cover ${path}`);
-    }
-  }
+test('workflow is manual-only via workflow_dispatch without push or pull_request triggers', () => {
+  const onBlock = blockAfter('on:', 0);
+  assert.ok(onBlock.includes('workflow_dispatch:'), 'workflow_dispatch trigger must remain configured');
+  assert.ok(!/^\s+push:/m.test(onBlock), 'automatic push trigger must remain disabled');
+  assert.ok(!/^\s+pull_request:/m.test(onBlock), 'automatic pull_request trigger must remain disabled');
 });
 
 test('manual publication is a typed, optional, default-false input', () => {

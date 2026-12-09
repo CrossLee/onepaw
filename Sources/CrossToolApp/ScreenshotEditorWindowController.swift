@@ -221,6 +221,18 @@ final class ScreenshotEditorWindow: NSWindow {
         makeFirstResponder(nil)
         return true
     }
+
+    override func cancelOperation(_ sender: Any?) {
+        guard attachedSheet == nil else {
+            super.cancelOperation(sender)
+            return
+        }
+        if isTextAnnotationEditing?() == true, onCancelTextEditing?() == true {
+            makeFirstResponder(nil)
+            return
+        }
+        performClose(nil)
+    }
 }
 
 @MainActor

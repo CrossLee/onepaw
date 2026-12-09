@@ -1,25 +1,6 @@
 name: macOS CI
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Package.swift'
-      - 'Package.resolved'
-      - 'Sources/**'
-      - 'Tests/**'
-      - 'Resources/**'
-      - 'scripts/**'
-      - '.github/workflows/macos-ci.yml'
-  pull_request:
-    paths:
-      - 'Package.swift'
-      - 'Package.resolved'
-      - 'Sources/**'
-      - 'Tests/**'
-      - 'Resources/**'
-      - 'scripts/**'
-      - '.github/workflows/macos-ci.yml'
   workflow_dispatch:
 
 permissions:

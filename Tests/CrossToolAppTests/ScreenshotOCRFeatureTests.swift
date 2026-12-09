@@ -355,7 +355,8 @@ struct ScreenshotOCRFeatureTests {
             }
 
             defer { group.cancelAll() }
-            return try await #require(group.next())
+            let result = try await group.next()
+            return try #require(result)
         }
     }
 
