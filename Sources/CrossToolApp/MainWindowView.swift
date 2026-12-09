@@ -125,7 +125,6 @@ struct MainWindowView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingSettingsSheet = false
     @State private var lastNonSettingsDestination: SidebarDestination = .home
-    @State private var mountedTabs: Set<OnePaneMainTab> = [.overview]
     @State private var memoryMB: Int = OnePaneProcessMetrics.physicalMemoryMB()
 
     private var activeTab: OnePaneMainTab {
@@ -142,30 +141,16 @@ struct MainWindowView: View {
                 .fill(OnePaneTheme.hairline)
                 .frame(height: 1)
 
-            ZStack {
-                if mountedTabs.contains(.overview) {
-                    PreservedTabContainer(isVisible: activeTab == .overview, model: model) {
-                        OverviewTabView()
-                    }
-                    .accessibilityHidden(activeTab != .overview)
-                }
-                if mountedTabs.contains(.media) {
-                    PreservedTabContainer(isVisible: activeTab == .media, model: model) {
-                        MediaTabView()
-                    }
-                    .accessibilityHidden(activeTab != .media)
-                }
-                if mountedTabs.contains(.transfer) {
-                    PreservedTabContainer(isVisible: activeTab == .transfer, model: model) {
-                        TransferTabView()
-                    }
-                    .accessibilityHidden(activeTab != .transfer)
-                }
-                if mountedTabs.contains(.tools) {
-                    PreservedTabContainer(isVisible: activeTab == .tools, model: model) {
-                        ToolsTabView()
-                    }
-                    .accessibilityHidden(activeTab != .tools)
+            Group {
+                switch activeTab {
+                case .overview:
+                    OverviewTabView()
+                case .media:
+                    MediaTabView()
+                case .transfer:
+                    TransferTabView()
+                case .tools:
+                    ToolsTabView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -223,11 +208,10 @@ struct MainWindowView: View {
         .tint(OnePaneTheme.gold)
         .onAppear {
             syncSettingsDestinationIfNeeded(model.selectedDestination)
-            mountedTabs.insert(activeTab)
         }
         .onChange(of: model.selectedDestination) { _, newValue in
             syncSettingsDestinationIfNeeded(newValue)
-            mountedTabs.insert(activeTab)
+            NSCursor.arrow.set()
         }
         .task {
             while !Task.isCancelled {
@@ -278,7 +262,6 @@ struct MainWindowView: View {
                         systemImage: tab.systemImage,
                         isSelected: activeTab == tab
                     ) {
-                        mountedTabs.insert(tab)
                         if activeTab != tab {
                             model.selectedDestination = tab.defaultDestination
                         }
@@ -883,7 +866,6 @@ private enum MediaSubTab: String, CaseIterable, Identifiable {
 
 private struct MediaTabView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var mountedSubTabs: Set<MediaSubTab> = [.capture]
 
     private var subTab: MediaSubTab {
         switch model.selectedDestination {
@@ -899,7 +881,6 @@ private struct MediaTabView: View {
                 items: MediaSubTab.allCases.map { ($0.title, $0) },
                 selection: subTab
             ) { chosen in
-                mountedSubTabs.insert(chosen)
                 switch chosen {
                 case .capture:
                     model.selectedDestination = .screenshot
@@ -910,31 +891,17 @@ private struct MediaTabView: View {
                 }
             }
 
-            ZStack {
-                if mountedSubTabs.contains(.capture) {
-                    PreservedTabContainer(isVisible: subTab == .capture, model: model) {
-                        CaptureAndRecordingWorkspace()
-                    }
-                    .accessibilityHidden(subTab != .capture)
-                }
-                if mountedSubTabs.contains(.compress) {
-                    PreservedTabContainer(isVisible: subTab == .compress, model: model) {
-                        ImageCompressionPage(model: model.imageCompression)
-                    }
-                    .accessibilityHidden(subTab != .compress)
-                }
-                if mountedSubTabs.contains(.color) {
-                    PreservedTabContainer(isVisible: subTab == .color, model: model) {
-                        ColorSamplerPage(model: model.colorSampler)
-                    }
-                    .accessibilityHidden(subTab != .color)
+            Group {
+                switch subTab {
+                case .capture:
+                    CaptureAndRecordingWorkspace()
+                case .compress:
+                    ImageCompressionPage(model: model.imageCompression)
+                case .color:
+                    ColorSamplerPage(model: model.colorSampler)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onAppear { mountedSubTabs.insert(subTab) }
-        .onChange(of: model.selectedDestination) { _, _ in
-            mountedSubTabs.insert(subTab)
         }
     }
 }
@@ -1252,7 +1219,6 @@ private enum TransferFilter: String, CaseIterable, Identifiable {
 
 private struct TransferTabView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var mountedSubTabs: Set<TransferSubTab> = [.lan]
 
     private var subTab: TransferSubTab {
         model.selectedDestination == .history ? .clipboard : .lan
@@ -1264,29 +1230,18 @@ private struct TransferTabView: View {
                 items: TransferSubTab.allCases.map { ($0.title, $0) },
                 selection: subTab
             ) { chosen in
-                mountedSubTabs.insert(chosen)
                 model.selectedDestination = chosen == .lan ? .sharing : .history
             }
 
-            ZStack {
-                if mountedSubTabs.contains(.lan) {
-                    PreservedTabContainer(isVisible: subTab == .lan, model: model) {
-                        UnifiedLANTransferView(initialFilter: model.selectedDestination == .inbox ? .incoming : .all)
-                    }
-                    .accessibilityHidden(subTab != .lan)
-                }
-                if mountedSubTabs.contains(.clipboard) {
-                    PreservedTabContainer(isVisible: subTab == .clipboard, model: model) {
-                        HistoryPage()
-                    }
-                    .accessibilityHidden(subTab != .clipboard)
+            Group {
+                switch subTab {
+                case .lan:
+                    UnifiedLANTransferView(initialFilter: model.selectedDestination == .inbox ? .incoming : .all)
+                case .clipboard:
+                    HistoryPage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onAppear { mountedSubTabs.insert(subTab) }
-        .onChange(of: model.selectedDestination) { _, _ in
-            mountedSubTabs.insert(subTab)
         }
     }
 }
@@ -1644,7 +1599,6 @@ private enum ToolsSubTab: String, CaseIterable, Identifiable {
 
 private struct ToolsTabView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var mountedSubTabs: Set<ToolsSubTab> = [.translation]
 
     private var subTab: ToolsSubTab {
         model.selectedDestination == .developerTools ? .developer : .translation
@@ -1656,29 +1610,18 @@ private struct ToolsTabView: View {
                 items: ToolsSubTab.allCases.map { ($0.title, $0) },
                 selection: subTab
             ) { chosen in
-                mountedSubTabs.insert(chosen)
                 model.selectedDestination = chosen == .translation ? .translation : .developerTools
             }
 
-            ZStack {
-                if mountedSubTabs.contains(.translation) {
-                    PreservedTabContainer(isVisible: subTab == .translation, model: model) {
-                        TextTranslationPage()
-                    }
-                    .accessibilityHidden(subTab != .translation)
-                }
-                if mountedSubTabs.contains(.developer) {
-                    PreservedTabContainer(isVisible: subTab == .developer, model: model) {
-                        DeveloperToolsPage(model: model.developerTools)
-                    }
-                    .accessibilityHidden(subTab != .developer)
+            Group {
+                switch subTab {
+                case .translation:
+                    TextTranslationPage()
+                case .developer:
+                    DeveloperToolsPage(model: model.developerTools)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onAppear { mountedSubTabs.insert(subTab) }
-        .onChange(of: model.selectedDestination) { _, _ in
-            mountedSubTabs.insert(subTab)
         }
     }
 }
@@ -1882,65 +1825,7 @@ private struct UnifiedSettingsSheet: View {
     }
 }
 
-// MARK: - AppKit-Backed Tab Visibility & Cursor Helpers
-
-private struct PreservedTabRoot<Content: View>: View {
-    let model: AppModel
-    let content: Content
-
-    var body: some View {
-        content
-            .environmentObject(model)
-            .preferredColorScheme(.dark)
-            .tint(OnePaneTheme.gold)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Keeps inactive tabs mounted while truly hiding their AppKit `NSView` hierarchy.
-/// SwiftUI `.opacity(0)` + `.allowsHitTesting(false)` leaves underlying `NSTextView`
-/// and selectable-text cursor rects active on macOS, causing I-beam cursors from
-/// hidden tabs (such as Translation) to bleed onto visible tabs (such as the
-/// transfer calendar heatmap).
-private struct PreservedTabContainer<Content: View>: NSViewRepresentable {
-    let isVisible: Bool
-    let model: AppModel
-    let content: Content
-
-    init(isVisible: Bool, model: AppModel, @ViewBuilder content: () -> Content) {
-        self.isVisible = isVisible
-        self.model = model
-        self.content = content()
-    }
-
-    func makeNSView(context: Context) -> NSHostingView<PreservedTabRoot<Content>> {
-        let hostingView = NSHostingView(
-            rootView: PreservedTabRoot(model: model, content: content)
-        )
-        hostingView.sizingOptions = []
-        hostingView.isHidden = !isVisible
-        return hostingView
-    }
-
-    func updateNSView(_ nsView: NSHostingView<PreservedTabRoot<Content>>, context: Context) {
-        nsView.rootView = PreservedTabRoot(model: model, content: content)
-        let shouldHide = !isVisible
-        if nsView.isHidden != shouldHide {
-            if shouldHide,
-               let window = nsView.window,
-               let responderView = window.firstResponder as? NSView,
-               responderView.isDescendant(of: nsView) {
-                window.makeFirstResponder(nil)
-            }
-            nsView.isHidden = shouldHide
-            nsView.window?.invalidateCursorRects(for: nsView)
-            if !shouldHide {
-                nsView.window?.resetCursorRects()
-                NSCursor.arrow.set()
-            }
-        }
-    }
-}
+// MARK: - AppKit Cursor Helper
 
 /// Registers an explicit default arrow cursor rect without intercepting pointer events.
 private struct ArrowCursorRectView: NSViewRepresentable {

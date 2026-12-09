@@ -16,6 +16,7 @@ struct TextTranslationPage: View {
     var body: some View {
         if #available(macOS 15.0, *) {
             TranslationAvailablePage(
+                model: appModel.textTranslation,
                 launchRequest: appModel.textTranslationLaunchRequest,
                 consumeLaunchRequest: appModel.consumeTextTranslationLaunchRequest
             )
@@ -75,10 +76,10 @@ private struct TranslationUnavailablePage: View {
 
 @available(macOS 15.0, *)
 private struct TranslationAvailablePage: View {
+    @ObservedObject var model: TranslationFeatureModel
     let launchRequest: TextTranslationLaunchRequest?
     let consumeLaunchRequest: (UUID) -> Void
 
-    @StateObject private var model = TranslationFeatureModel()
     @State private var configuration: TranslationSession.Configuration?
     @State private var showingClearHistoryConfirmation = false
 

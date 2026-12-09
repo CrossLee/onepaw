@@ -40,7 +40,7 @@ import Testing
     #expect(GlobalShortcutCommand(registrationID: UInt32.max) == nil)
 }
 
-@Test func optionSpaceLauncherChordIsValidWhileOptionLetterRemainsRejected() {
+@Test func optionSingleKeyShortcutsAreValidAndDisplayCompactLabels() {
     let optionSpace = GlobalShortcut(keyCode: 49, modifiers: [.option])
     #expect(optionSpace.isOptionSpaceLauncherChord)
     #expect(optionSpace.isValid)
@@ -48,8 +48,8 @@ import Testing
 
     let optionC = GlobalShortcut(keyCode: 8, modifiers: [.option])
     #expect(!optionC.isOptionSpaceLauncherChord)
-    #expect(!optionC.isValid)
-    #expect(optionC.validationIssues.contains(.requiresCommandOrControlModifier))
+    #expect(optionC.isValid)
+    #expect(optionC.compactSymbolLabel == "⌥C")
 }
 
 @Test func globalShortcutCommandsBridgeToStringKeyedPersistedBindings() {
@@ -150,8 +150,8 @@ import Testing
 
     #expect(bareKey.validationIssues.contains(.requiresCommandOrControlModifier))
     #expect(shiftOnly.validationIssues.contains(.requiresCommandOrControlModifier))
-    #expect(optionOnly.validationIssues.contains(.requiresCommandOrControlModifier))
-    #expect(shiftOption.validationIssues.contains(.requiresCommandOrControlModifier))
+    #expect(optionOnly.isValid)
+    #expect(shiftOption.isValid)
     #expect(
         commandOnly.validationIssues.contains(
             .commandOnlyShortcutWouldOverrideApplications

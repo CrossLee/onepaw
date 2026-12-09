@@ -76,6 +76,17 @@ final class AppModel: ObservableObject {
     let screenRecording = ScreenRecordingFeatureModel()
     let clipboardHistory: ClipboardHistoryFeatureModel
     let macScrollSettings: MacScrollSettingsModel
+    private var storedTextTranslationModel: AnyObject?
+
+    @available(macOS 15.0, *)
+    var textTranslation: TranslationFeatureModel {
+        if let existing = storedTextTranslationModel as? TranslationFeatureModel {
+            return existing
+        }
+        let created = TranslationFeatureModel()
+        storedTextTranslationModel = created
+        return created
+    }
     @Published private(set) var port: UInt16 = 5421
 
     private let store: SharedContentStore

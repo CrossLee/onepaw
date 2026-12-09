@@ -164,7 +164,7 @@ struct GlobalShortcutSettingsSection: View {
 
     private var settingsStatus: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("默认仅开启 ⌥ Space（全局闪窗）与 Ctrl+Shift+1（区域截图），其余功能默认留空。录制时支持 Ctrl 组合、Option+Space，或 Command 加 Option/Shift。")
+            Text("默认仅开启 ⌥ Space（全局闪窗）与 Ctrl+Shift+1（区域截图），其余功能默认留空。录制时支持 Option 单键组合、Ctrl 组合，或 Command 加 Option/Shift。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
@@ -378,9 +378,9 @@ struct GlobalShortcutSettingsSection: View {
     private func validationMessage(for issue: GlobalShortcutValidationIssue) -> String {
         switch issue {
         case .requiresCommandOrControlModifier:
-            return "快捷键需要包含 Ctrl；也可以使用 Command+Option/Shift 加主键"
+            return "快捷键需要包含 Option 或 Ctrl；也可以使用 Command+Option/Shift 加主键"
         case .commandOnlyShortcutWouldOverrideApplications:
-            return "仅用 Command 会抢占其他 App 的常用操作；请改用 Ctrl，或再加 Option/Shift"
+            return "仅用 Command 会抢占其他 App 的常用操作；请改用 Option/Ctrl，或再加 Option/Shift"
         case .unsupportedModifier:
             return "组合中包含不支持的修饰键"
         case .unsupportedTriggerKey:

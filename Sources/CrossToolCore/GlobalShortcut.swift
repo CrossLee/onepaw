@@ -167,9 +167,10 @@ public struct GlobalShortcutModifiers: OptionSet, Hashable, Sendable, Codable {
         .shift,
     ]
 
-    /// Command and Control are the strong modifiers accepted for global use.
+    /// Command, Control, and Option are the global modifiers accepted by OnePaw
+    /// (bare Command-only shortcuts remain blocked to avoid overriding app menus).
     public var containsStrongModifier: Bool {
-        contains(.command) || contains(.control)
+        contains(.command) || contains(.control) || contains(.option)
     }
 
     public var count: Int {
@@ -211,9 +212,9 @@ public enum GlobalShortcutValidationIssue: Equatable, Hashable, Sendable, Locali
     public var errorDescription: String? {
         switch self {
         case .requiresCommandOrControlModifier:
-            return "快捷键必须包含 Ctrl，或使用 Command 与 Option/Shift 的组合"
+            return "快捷键必须包含 Option、Ctrl，或使用 Command 与 Option/Shift 的组合"
         case .commandOnlyShortcutWouldOverrideApplications:
-            return "仅使用 Command 会抢占其他应用的菜单快捷键，请改用 Ctrl 加主键，或再加 Option/Shift"
+            return "仅使用 Command 会抢占其他应用的菜单快捷键，请改用 Option/Ctrl 加主键，或再加 Option/Shift"
         case .unsupportedModifier:
             return "快捷键包含不支持的修饰键"
         case .unsupportedTriggerKey:
