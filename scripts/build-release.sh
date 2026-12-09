@@ -7,6 +7,9 @@ APP_BUNDLE_NAME="一镜"
 ASSET_PREFIX="OnePane"
 EXECUTABLE_NAME="CrossToolApp"
 INFO_PLIST="$PROJECT_DIR/Resources/Info.plist"
+COPY_PATH_HELPER_BUNDLE_NAME="OnePaneCopyPathService"
+COPY_PATH_HELPER_EXECUTABLE_NAME="CopyPathServiceHelper"
+COPY_PATH_HELPER_INFO_PLIST="$PROJECT_DIR/Resources/CopyPathServiceHelper-Info.plist"
 ICON_SOURCE="$PROJECT_DIR/Resources/AppIcon.icns"
 DMG_BACKGROUND_SOURCE="$PROJECT_DIR/Resources/Installer/DMGBackground.png"
 DMG_LAYOUT_SCRIPT="$PROJECT_DIR/scripts/dmg-layout.py"
@@ -103,6 +106,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -f "$INFO_PLIST" ]] || die "missing Info.plist: $INFO_PLIST"
+[[ -f "$COPY_PATH_HELPER_INFO_PLIST" ]] || die "missing helper Info.plist: $COPY_PATH_HELPER_INFO_PLIST"
 [[ -f "$ICON_SOURCE" ]] || die "missing app icon: $ICON_SOURCE"
 [[ -f "$DMG_BACKGROUND_SOURCE" && ! -L "$DMG_BACKGROUND_SOURCE" ]] \
     || die "missing or symlinked DMG background: $DMG_BACKGROUND_SOURCE"
@@ -206,6 +210,10 @@ APP_BUNDLE="$STAGING_DIR/$APP_BUNDLE_NAME.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
+HELPERS_DIR="$CONTENTS_DIR/Helpers"
+HELPER_BUNDLE="$HELPERS_DIR/$COPY_PATH_HELPER_BUNDLE_NAME.app"
+HELPER_CONTENTS_DIR="$HELPER_BUNDLE/Contents"
+HELPER_MACOS_DIR="$HELPER_CONTENTS_DIR/MacOS"
 
 echo "Building 一镜 $VERSION ($BUILD_NUMBER) for ${ARCHS[*]}..."
 swift build --package-path "$PROJECT_DIR" -c release "${SWIFT_ARCH_ARGS[@]}"
@@ -213,16 +221,26 @@ BIN_DIR="$(swift build --package-path "$PROJECT_DIR" -c release "${SWIFT_ARCH_AR
 RESOURCE_BUNDLE="$(find "$BIN_DIR" -maxdepth 1 -type d -name '*CrossToolApp.bundle' -print -quit)"
 
 [[ -x "$BIN_DIR/$EXECUTABLE_NAME" ]] || die "missing release executable: $BIN_DIR/$EXECUTABLE_NAME"
+[[ -x "$BIN_DIR/$COPY_PATH_HELPER_EXECUTABLE_NAME" ]] || die "missing helper executable: $BIN_DIR/$COPY_PATH_HELPER_EXECUTABLE_NAME"
 [[ -n "$RESOURCE_BUNDLE" && -d "$RESOURCE_BUNDLE" ]] || die "missing CrossToolApp resource bundle in $BIN_DIR"
 
-mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$HELPER_MACOS_DIR"
 ditto "$INFO_PLIST" "$CONTENTS_DIR/Info.plist"
 ditto "$RESOURCE_BUNDLE" "$RESOURCES_DIR/$(basename "$RESOURCE_BUNDLE")"
 ditto "$ICON_SOURCE" "$RESOURCES_DIR/AppIcon.icns"
 ditto "$BIN_DIR/$EXECUTABLE_NAME" "$MACOS_DIR/$EXECUTABLE_NAME"
 chmod +x "$MACOS_DIR/$EXECUTABLE_NAME"
 
+ditto "$COPY_PATH_HELPER_INFO_PLIST" "$HELPER_CONTENTS_DIR/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$HELPER_CONTENTS_DIR/Info.plist"
+plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$HELPER_CONTENTS_DIR/Info.plist"
+ditto "$BIN_DIR/$COPY_PATH_HELPER_EXECUTABLE_NAME" "$HELPER_MACOS_DIR/$COPY_PATH_HELPER_EXECUTABLE_NAME"
+chmod +x "$HELPER_MACOS_DIR/$COPY_PATH_HELPER_EXECUTABLE_NAME"
+
 plutil -lint "$CONTENTS_DIR/Info.plist" >/dev/null
+plutil -lint "$HELPER_CONTENTS_DIR/Info.plist" >/dev/null
+HELPER_BACKGROUND_ONLY="$(plutil -extract LSBackgroundOnly raw -expect bool -o - "$HELPER_CONTENTS_DIR/Info.plist" 2>/dev/null || true)"
+[[ "$HELPER_BACKGROUND_ONLY" == "true" ]] || die "copy-path helper Info.plist must declare LSBackgroundOnly=true"
 [[ -f "$RESOURCES_DIR/AppIcon.icns" ]] || die "app bundle is missing Contents/Resources/AppIcon.icns"
 cmp -s "$ICON_SOURCE" "$RESOURCES_DIR/AppIcon.icns" || die "app bundle icon differs from source icon"
 BUILT_ICON_DECLARATION="$(plutil -extract CFBundleIconFile raw -o - "$CONTENTS_DIR/Info.plist" 2>/dev/null || true)"
@@ -232,9 +250,12 @@ BUILT_AGENT_APP="$(plutil -extract LSUIElement raw -expect bool -o - "$CONTENTS_
 verify_image_document_registration "$CONTENTS_DIR/Info.plist" "built app Info.plist"
 for arch in "${ARCHS[@]}"; do
     lipo "$MACOS_DIR/$EXECUTABLE_NAME" -verify_arch "$arch"
+    lipo "$HELPER_MACOS_DIR/$COPY_PATH_HELPER_EXECUTABLE_NAME" -verify_arch "$arch"
 done
 
 echo "Signing app with hardened runtime and trusted timestamp..."
+codesign --force --timestamp --options runtime --sign "$APPLICATION_IDENTITY" "$HELPER_MACOS_DIR/$COPY_PATH_HELPER_EXECUTABLE_NAME"
+codesign --force --timestamp --options runtime --sign "$APPLICATION_IDENTITY" "$HELPER_BUNDLE"
 codesign --force --timestamp --options runtime --sign "$APPLICATION_IDENTITY" "$MACOS_DIR/$EXECUTABLE_NAME"
 codesign --force --timestamp --options runtime --sign "$APPLICATION_IDENTITY" "$APP_BUNDLE"
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
@@ -513,13 +534,38 @@ chmod 644 "$STAGED_INSTALLER_SCRIPTS/migration-common.sh" "$STAGED_INSTALLER_SCR
 ditto "$APP_BUNDLE" "$PKG_ROOT/$APP_BUNDLE_NAME.app"
 pkgbuild --analyze --root "$PKG_ROOT" "$COMPONENT_PLIST"
 
-ROOT_RELATIVE_BUNDLE_PATH="$(plutil -extract 0.RootRelativeBundlePath raw -o - "$COMPONENT_PLIST")"
-[[ "$ROOT_RELATIVE_BUNDLE_PATH" == "$APP_BUNDLE_NAME.app" ]] \
-    || die "unexpected PKG bundle path: $ROOT_RELATIVE_BUNDLE_PATH"
-plutil -replace 0.BundleIsRelocatable -bool NO "$COMPONENT_PLIST"
-plutil -replace 0.BundleIsVersionChecked -bool YES "$COMPONENT_PLIST"
-plutil -replace 0.BundleHasStrictIdentifier -bool YES "$COMPONENT_PLIST"
-plutil -replace 0.BundleOverwriteAction -string upgrade "$COMPONENT_PLIST"
+"$DMG_LAYOUT_PYTHON" - "$COMPONENT_PLIST" "$APP_BUNDLE_NAME.app" <<'PY'
+import plistlib
+import sys
+
+plist_path, expected_root = sys.argv[1], sys.argv[2]
+with open(plist_path, "rb") as fh:
+    components = plistlib.load(fh)
+
+if not isinstance(components, list) or not components:
+    raise SystemExit("components.plist is empty")
+
+found_root = False
+def configure_bundle(entry):
+    global found_root
+    if entry.get("RootRelativeBundlePath") == expected_root:
+        found_root = True
+    entry["BundleIsRelocatable"] = False
+    entry["BundleIsVersionChecked"] = True
+    entry["BundleHasStrictIdentifier"] = True
+    entry["BundleOverwriteAction"] = "upgrade"
+    for child in entry.get("ChildBundles", []):
+        configure_bundle(child)
+
+for item in components:
+    configure_bundle(item)
+
+if not found_root:
+    raise SystemExit(f"unexpected PKG bundle paths: {[c.get('RootRelativeBundlePath') for c in components]}")
+
+with open(plist_path, "wb") as fh:
+    plistlib.dump(components, fh)
+PY
 
 pkgbuild \
     --root "$PKG_ROOT" \

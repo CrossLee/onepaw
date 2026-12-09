@@ -55,13 +55,19 @@ if [[ "$APP_BUNDLE" != "$PROJECT_DIR/dist/development.noindex/一镜.app" ]]; th
 fi
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$CONTENTS_DIR/Helpers/OnePaneCopyPathService.app/Contents/MacOS"
 
 ditto "$PROJECT_DIR/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
 ditto "$RESOURCE_BUNDLE" "$RESOURCES_DIR/$(basename "$RESOURCE_BUNDLE")"
 ditto "$ICON_SOURCE" "$RESOURCES_DIR/AppIcon.icns"
 ditto "$BIN_DIR/CrossToolApp" "$MACOS_DIR/CrossToolApp"
 chmod +x "$MACOS_DIR/CrossToolApp"
+
+ditto "$PROJECT_DIR/Resources/CopyPathServiceHelper-Info.plist" \
+    "$CONTENTS_DIR/Helpers/OnePaneCopyPathService.app/Contents/Info.plist"
+ditto "$BIN_DIR/CopyPathServiceHelper" \
+    "$CONTENTS_DIR/Helpers/OnePaneCopyPathService.app/Contents/MacOS/CopyPathServiceHelper"
+chmod +x "$CONTENTS_DIR/Helpers/OnePaneCopyPathService.app/Contents/MacOS/CopyPathServiceHelper"
 
 plutil -lint "$CONTENTS_DIR/Info.plist" >/dev/null
 onepaw_verify_bundle_brand "$CONTENTS_DIR/Info.plist" "development app"

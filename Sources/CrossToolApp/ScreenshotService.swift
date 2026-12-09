@@ -356,10 +356,15 @@ final class ScreenshotService: @unchecked Sendable {
 final class TemporarilyHiddenAppWindows {
     private var windowsToRestore: [NSWindow]
     private var pinnedWindowsToRestore: [PinnedScreenshotPanel]
+    let appWasActiveAtHide: Bool
 
-    init() {
-        let appWindows = NSApp.windows
+    init(
+        windows: [NSWindow]? = nil,
+        appWasActive: Bool? = nil
+    ) {
+        let appWindows = windows ?? NSApp.windows
         let visibleWindows = appWindows.filter(\.isVisible)
+        self.appWasActiveAtHide = appWasActive ?? NSApp.isActive
         windowsToRestore = visibleWindows.filter { window in
             (window.canBecomeMain && window.styleMask.contains(.titled))
         }
@@ -403,7 +408,14 @@ final class TemporarilyHiddenAppWindows {
         let windows = windowsToRestore
         windowsToRestore.removeAll()
         for window in windows {
-            window.orderFront(nil)
+            if appWasActiveAtHide {
+                window.orderFront(nil)
+            } else {
+                // Keep background main windows behind the user's active app
+                // after global-shortcut color picking, scrolling capture, or
+                // region recording completes.
+                window.orderBack(nil)
+            }
         }
         restorePinnedScreenshotWindows()
     }

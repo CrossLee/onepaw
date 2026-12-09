@@ -729,7 +729,9 @@ final class ScreenRecordingFeatureModel: ObservableObject {
         guard let hiddenWindows = activeRegionHiddenWindows else { return }
         activeRegionHiddenWindows = nil
         hiddenWindows.restore()
-        NSApp.activate(ignoringOtherApps: true)
+        if hiddenWindows.appWasActiveAtHide {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     private func startElapsedTimer() {

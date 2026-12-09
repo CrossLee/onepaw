@@ -1,4 +1,6 @@
 import AppKit
+import CopyPathServiceKit
+import CoreServices
 
 enum ApplicationLaunchPolicy {
     static func shouldPresentMainWindow(
@@ -8,6 +10,25 @@ enum ApplicationLaunchPolicy {
         // omits or corrupts it, stay background-only instead of surprising the
         // user with a window. A later explicit reopen still shows the app.
         isDefaultLaunch == true
+    }
+}
+
+struct SilentServiceReopenGuard {
+    private(set) var lastServiceHandledUptime: TimeInterval?
+    let suppressionWindow: TimeInterval
+
+    init(suppressionWindow: TimeInterval = 1.5) {
+        self.suppressionWindow = suppressionWindow
+    }
+
+    mutating func recordServiceHandled(at uptime: TimeInterval) {
+        lastServiceHandledUptime = uptime
+    }
+
+    func shouldSuppressReopen(at uptime: TimeInterval) -> Bool {
+        guard let lastServiceHandledUptime else { return false }
+        let elapsed = uptime - lastServiceHandledUptime
+        return elapsed >= 0 && elapsed <= suppressionWindow
     }
 }
 
@@ -72,7 +93,13 @@ final class OnePawApplicationDelegate: NSObject, NSApplicationDelegate {
     static let imageOpenRequestBroker = ImageOpenRequestBroker()
 
     private var pendingTerminationTask: Task<Void, Never>?
-    private let copyPathServiceProvider = CopyPathServiceProvider()
+    private var silentServiceReopenGuard = SilentServiceReopenGuard()
+    private lazy var copyPathServiceProvider = CopyPathServiceProvider(
+        outputPasteboard: .general,
+        onServiceHandled: { [weak self] in
+            self?.handleLegacyCopyPathServiceInvocation()
+        }
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let isDefaultLaunch = (
@@ -87,16 +114,20 @@ final class OnePawApplicationDelegate: NSObject, NSApplicationDelegate {
         // AppKit's separate restore-on-login path so the in-app switch cannot be
         // bypassed by macOS window restoration.
         NSApp.disableRelaunchOnLogin()
-        if shouldPresentMainWindow {
+
+        // Keep a silent fallback provider in case Finder holds a cached pbs
+        // entry from an older version before pbs refreshes to the headless
+        // LSBackgroundOnly helper bundle.
+        NSApp.servicesProvider = copyPathServiceProvider
+        registerEmbeddedCopyPathHelperIfPresent()
+        NSUpdateDynamicServices()
+
+        if shouldPresentMainWindow,
+           !silentServiceReopenGuard.shouldSuppressReopen(
+               at: ProcessInfo.processInfo.systemUptime
+           ) {
             Self.mainWindowOpenRequestBroker.receive()
         }
-
-        // Finder sends a dedicated Services pasteboard. Keep this separate from
-        // document opening, which intentionally starts image compression. Set
-        // the provider last because AppKit may deliver a pending request as soon
-        // as the provider becomes available.
-        NSApp.servicesProvider = copyPathServiceProvider
-        NSUpdateDynamicServices()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -107,10 +138,40 @@ final class OnePawApplicationDelegate: NSObject, NSApplicationDelegate {
         _ sender: NSApplication,
         hasVisibleWindows flag: Bool
     ) -> Bool {
-        // If a Finder Service or login item already started the menu-bar app in
-        // the background, explicitly opening OnePaw later must still show it.
+        if silentServiceReopenGuard.shouldSuppressReopen(
+            at: ProcessInfo.processInfo.systemUptime
+        ) {
+            return false
+        }
+        // If a login item already started the menu-bar app in the background,
+        // explicitly opening OnePane later must still show it.
         Self.mainWindowOpenRequestBroker.receive()
         return false
+    }
+
+    private func handleLegacyCopyPathServiceInvocation() {
+        silentServiceReopenGuard.recordServiceHandled(
+            at: ProcessInfo.processInfo.systemUptime
+        )
+        // If a stale pbs cache activated OnePane while handling copyPaths,
+        // quietly send background main windows back without stealing focus.
+        for window in NSApp.windows where window is OnePawMainWindow && window.isVisible {
+            window.orderBack(nil)
+        }
+        if NSApp.isActive {
+            NSApp.deactivate()
+        }
+    }
+
+    private func registerEmbeddedCopyPathHelperIfPresent() {
+        let helperURL = Bundle.main.bundleURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Helpers", isDirectory: true)
+            .appendingPathComponent("OnePaneCopyPathService.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: helperURL.path) else {
+            return
+        }
+        LSRegisterURL(helperURL as CFURL, true)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

@@ -2,25 +2,33 @@ import AppKit
 import Foundation
 
 /// Copies only the paths supplied by a Services request, without opening or
-/// resolving the selected files and without changing OnePaw's window state.
+/// resolving the selected files and without changing any application window state.
 @MainActor
-final class CopyPathServiceProvider: NSObject {
+public final class CopyPathServiceProvider: NSObject {
     private static let legacyFilenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
 
     private let outputPasteboard: NSPasteboard
+    private let onServiceHandled: (@MainActor () -> Void)?
 
-    init(outputPasteboard: NSPasteboard = .general) {
+    public init(
+        outputPasteboard: NSPasteboard = .general,
+        onServiceHandled: (@MainActor () -> Void)? = nil
+    ) {
         self.outputPasteboard = outputPasteboard
+        self.onServiceHandled = onServiceHandled
         super.init()
     }
 
     @objc(copyPaths:userData:error:)
-    func copyPaths(
+    public func copyPaths(
         _ pasteboard: NSPasteboard,
         userData: String?,
         error: AutoreleasingUnsafeMutablePointer<NSString?>
     ) {
         error.pointee = nil
+        defer {
+            onServiceHandled?()
+        }
 
         do {
             let paths = try Self.paths(from: pasteboard)

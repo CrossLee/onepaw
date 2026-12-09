@@ -220,16 +220,23 @@ struct ApplicationBundleConfigurationTests {
         #expect(window.attachedSheet === sheet)
     }
 
-    @Test("Finder copy-path service accepts files and folders without replacing the selection")
-    func sourceInfoPlistRegistersCopyPathService() throws {
-        let info = try sourceInfoPlist()
-        let services = try #require(info["NSServices"] as? [[String: Any]])
+    @Test("Main app keeps NSServices off its UI bundle while the LSBackgroundOnly helper serves Finder copy-path")
+    func helperInfoPlistRegistersBackgroundOnlyCopyPathService() throws {
+        let mainInfo = try sourceInfoPlist()
+        #expect(mainInfo["NSServices"] == nil)
+
+        let helperInfo = try helperInfoPlist()
+        #expect(helperInfo["LSBackgroundOnly"] as? Bool == true)
+        #expect(helperInfo["CFBundleIdentifier"] as? String == "com.cross.crosstool.copypath")
+        #expect(helperInfo["CFBundleExecutable"] as? String == "CopyPathServiceHelper")
+
+        let services = try #require(helperInfo["NSServices"] as? [[String: Any]])
         #expect(services.count == 1)
         let service = try #require(services.first)
         let title = try #require(service["NSMenuItem"] as? [String: String])
         #expect(title["default"] == "复制路径")
         #expect(service["NSMessage"] as? String == "copyPaths")
-        #expect(service["NSPortName"] as? String == info["CFBundleName"] as? String)
+        #expect(service["NSPortName"] as? String == helperInfo["CFBundleName"] as? String)
         #expect(service["NSSendTypes"] as? [String] == ["public.file-url", "NSFilenamesPboardType"])
         #expect(service["NSSendFileTypes"] as? [String] == ["public.item"])
         let context = try #require(service["NSRequiredContext"] as? [String: String])
@@ -238,14 +245,54 @@ struct ApplicationBundleConfigurationTests {
         #expect(service["NSKeyEquivalent"] == nil)
     }
 
+    @Test("Silent service reopen guard suppresses only immediate reopen events after a legacy service call")
+    func silentServiceReopenGuardSuppressesWithinWindowOnly() {
+        var guardState = SilentServiceReopenGuard(suppressionWindow: 1.5)
+        #expect(!guardState.shouldSuppressReopen(at: 100.0))
+
+        guardState.recordServiceHandled(at: 100.0)
+        #expect(guardState.shouldSuppressReopen(at: 100.0))
+        #expect(guardState.shouldSuppressReopen(at: 101.4))
+        #expect(!guardState.shouldSuppressReopen(at: 101.6))
+    }
+
+    @MainActor
+    @Test("TemporarilyHiddenAppWindows remembers whether app was active so background shortcuts do not pull main window forward")
+    func temporarilyHiddenAppWindowsTracksActiveState() {
+        _ = NSApplication.shared
+        let window = makeMainWindow()
+        defer { window.orderOut(nil) }
+
+        window.orderFront(nil)
+        #expect(window.isVisible)
+
+        let backgroundScope = TemporarilyHiddenAppWindows(
+            windows: [window],
+            appWasActive: false
+        )
+        #expect(!backgroundScope.appWasActiveAtHide)
+        #expect(!window.isVisible)
+
+        backgroundScope.restore()
+        #expect(window.isVisible)
+    }
+
     private func sourceInfoPlist() throws -> [String: Any] {
+        try loadResourcePlist(named: "Info.plist")
+    }
+
+    private func helperInfoPlist() throws -> [String: Any] {
+        try loadResourcePlist(named: "CopyPathServiceHelper-Info.plist")
+    }
+
+    private func loadResourcePlist(named fileName: String) throws -> [String: Any] {
         let projectRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
         let infoPlistURL = projectRoot
             .appendingPathComponent("Resources", isDirectory: true)
-            .appendingPathComponent("Info.plist", isDirectory: false)
+            .appendingPathComponent(fileName, isDirectory: false)
         let data = try Data(contentsOf: infoPlistURL)
         return try #require(
             PropertyListSerialization.propertyList(from: data, format: nil)

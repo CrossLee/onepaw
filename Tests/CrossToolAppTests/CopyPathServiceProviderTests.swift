@@ -1,4 +1,5 @@
 import AppKit
+import CopyPathServiceKit
 import Foundation
 @testable import CrossToolApp
 import Testing
@@ -151,7 +152,11 @@ struct CopyPathServiceProviderTests {
     @Test("The provider exposes the exact Services selector and clears stale errors")
     func exposesSelectorAndClearsError() throws {
         try withPasteboards { input, output in
-            let provider = CopyPathServiceProvider(outputPasteboard: output)
+            var handledCount = 0
+            let provider = CopyPathServiceProvider(
+                outputPasteboard: output,
+                onServiceHandled: { handledCount += 1 }
+            )
             #expect(provider.responds(to: NSSelectorFromString("copyPaths:userData:error:")))
             try writeURLs([URL(fileURLWithPath: "/tmp/selected.txt", isDirectory: false)], to: input)
             var error: NSString? = "旧错误"
@@ -159,6 +164,7 @@ struct CopyPathServiceProviderTests {
             provider.copyPaths(input, userData: nil, error: &error)
 
             #expect(error == nil)
+            #expect(handledCount == 1)
             #expect(output.string(forType: .string) == "/tmp/selected.txt")
         }
     }

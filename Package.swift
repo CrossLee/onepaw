@@ -12,21 +12,36 @@ let package = Package(
             name: "CrossToolCore",
             targets: ["CrossToolCore"]
         ),
+        .library(
+            name: "CopyPathServiceKit",
+            targets: ["CopyPathServiceKit"]
+        ),
         .executable(
             name: "CrossToolApp",
             targets: ["CrossToolApp"]
+        ),
+        .executable(
+            name: "CopyPathServiceHelper",
+            targets: ["CopyPathServiceHelper"]
         )
     ],
     targets: [
         .target(
             name: "CrossToolCore"
         ),
+        .target(
+            name: "CopyPathServiceKit"
+        ),
         .executableTarget(
             name: "CrossToolApp",
-            dependencies: ["CrossToolCore"],
+            dependencies: ["CrossToolCore", "CopyPathServiceKit"],
             resources: [
                 .copy("Resources/Web")
             ]
+        ),
+        .executableTarget(
+            name: "CopyPathServiceHelper",
+            dependencies: ["CopyPathServiceKit"]
         ),
         .testTarget(
             name: "CrossToolCoreTests",
@@ -34,7 +49,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CrossToolAppTests",
-            dependencies: ["CrossToolApp"]
+            dependencies: ["CrossToolApp", "CopyPathServiceKit"]
         )
     ],
     swiftLanguageModes: [.v5]

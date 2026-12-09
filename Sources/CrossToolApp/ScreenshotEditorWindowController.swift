@@ -412,15 +412,15 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
     @discardableResult
     func show() -> Bool {
         guard let window else { return false }
-        window.center()
-        bringToFront()
-        // Activating the app can reorder an already-open SwiftUI Window back
-        // onto the screen. Hide it only after the editor is key and visible so
-        // closing the editor cannot reveal the main OnePaw window underneath.
+        // Hide any open main window BEFORE activating the app so taking a
+        // screenshot via global shortcut never flashes the main window on top
+        // of the user's current app.
         let mainWindowSession = ScreenshotEditorMainWindowSession(
             editorWindow: window
         )
         let didHideMainWindow = mainWindowSession.didHideMainWindow
+        window.center()
+        bringToFront()
         mainWindowSession.commitKeepingHidden()
         return didHideMainWindow
     }
