@@ -37,4 +37,29 @@ struct QuickFlashPanelControllerTests {
         #expect(!(window is OnePawMainWindow))
         #expect(!(window is ScreenshotEditorWindow))
     }
+
+    @Test("Background main windows are suppressed when flash panel opens from another app")
+    func suppressesVisibleBackgroundMainWindowsOnlyWhenAppIsInactive() {
+        let mainWindow = OnePawMainWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        mainWindow.orderBack(nil)
+        defer { mainWindow.orderOut(nil) }
+
+        let suppressedWhenInactive = QuickFlashPanelController.backgroundMainWindowsToSuppress(
+            isAppActive: false,
+            windows: [mainWindow]
+        )
+        #expect(suppressedWhenInactive.count == 1)
+        #expect(suppressedWhenInactive.first === mainWindow)
+
+        let suppressedWhenActive = QuickFlashPanelController.backgroundMainWindowsToSuppress(
+            isAppActive: true,
+            windows: [mainWindow]
+        )
+        #expect(suppressedWhenActive.isEmpty)
+    }
 }

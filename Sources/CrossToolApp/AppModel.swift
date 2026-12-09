@@ -112,8 +112,8 @@ final class AppModel: ObservableObject {
     private var isPreparingColorSampling = false
     private var lastClaimedMainWindowOpenRequestID = 0
 
-    init(defaults: UserDefaults = .standard) {
-        let directories = Self.makeDirectories()
+    init(defaults: UserDefaults = .standard, storageRoot: URL? = nil) {
+        let directories = Self.makeDirectories(root: storageRoot)
         let clipboardHistoryObservationGate = ClipboardHistoryObservationGate()
         let shortcutLoadResult = Self.loadGlobalShortcuts()
         let loadedAccessCode = ShareAccessCodePreferences.load(from: defaults)
@@ -1492,14 +1492,15 @@ final class AppModel: ObservableObject {
         "\(shortcutFailureMessage(for: result))；为避免部分生效，当前已配置的全局快捷键均未启用"
     }
 
-    private static func makeDirectories() -> (
+    private static func makeDirectories(root customRoot: URL? = nil) -> (
         inbox: URL,
         screenshots: URL,
         drafts: URL,
         clipboardHistory: URL
     ) {
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("crosstool", isDirectory: true)
+        let root = customRoot
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("crosstool", isDirectory: true)
         let inbox = root.appendingPathComponent("Inbox", isDirectory: true)
         let screenshots = root.appendingPathComponent("Screenshots", isDirectory: true)
         let drafts = screenshots.appendingPathComponent("Drafts", isDirectory: true)

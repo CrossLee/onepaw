@@ -563,6 +563,8 @@ struct ScreenshotEditorView: View {
             Text(title)
                 .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(isSelected ? OnePaneTheme.gold : OnePaneTheme.ink2)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(

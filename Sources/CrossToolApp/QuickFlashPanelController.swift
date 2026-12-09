@@ -1900,6 +1900,7 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
     private var localKeyMonitor: Any?
     private var globalClickMonitor: Any?
     private var previousFrontmostApplication: NSRunningApplication?
+    private var suppressedBackgroundMainWindows: [NSWindow] = []
     private var lastObservedPasteboardChangeCount: Int = NSPasteboard.general.changeCount
     private var lastClipboardChangeDate: Date = .distantPast
     private var pasteboardPollTimer: Timer?
@@ -1934,11 +1935,27 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
         let copiedRecently = Date().timeIntervalSince(lastClipboardChangeDate) <= 8.0
 
         let currentPID = ProcessInfo.processInfo.processIdentifier
-        if let frontmost = NSWorkspace.shared.frontmostApplication,
+        let wasAppActive = NSApp.isActive
+        if !wasAppActive,
+           let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != currentPID {
             previousFrontmostApplication = frontmost
         } else {
             previousFrontmostApplication = nil
+        }
+
+        // If OnePane is currently in the background while the main window is
+        // still open, activating the app to receive keyboard input would make
+        // macOS raise that `.regular` main window above the user's active app.
+        // Order background main windows out temporarily (without closing them)
+        // and silently order them back behind the user's app when the flash
+        // panel closes.
+        suppressedBackgroundMainWindows = Self.backgroundMainWindowsToSuppress(
+            isAppActive: wasAppActive,
+            windows: NSApp.windows
+        )
+        for window in suppressedBackgroundMainWindows {
+            window.orderOut(nil)
         }
 
         let vm = QuickFlashViewModel(appModel: appModel) { [weak self] in
@@ -1971,11 +1988,8 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
         positionPanelOnActiveScreen(flashPanel)
         panel = flashPanel
 
-        // Show the floating panel on the active Space FIRST and activate only
-        // this process without `.activateAllWindows` so an existing background
-        // MainWindow is never pulled forward or causes a Space switch.
         flashPanel.orderFrontRegardless()
-        if !NSApp.isActive {
+        if !wasAppActive {
             _ = NSRunningApplication.current.activate()
         }
         flashPanel.makeKey()
@@ -1984,6 +1998,16 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
             self?.focusInputField()
         }
         installEventMonitors()
+    }
+
+    static func backgroundMainWindowsToSuppress(
+        isAppActive: Bool,
+        windows: [NSWindow]
+    ) -> [NSWindow] {
+        guard !isAppActive else { return [] }
+        return windows.filter { window in
+            window is OnePawMainWindow && window.isVisible && !window.isMiniaturized
+        }
     }
 
     static func makePanel(size: NSSize) -> QuickFlashPanel {
@@ -2020,7 +2044,9 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
 
     func dismiss(restorePreviousApp: Bool = false) {
         let appToRestore = restorePreviousApp ? previousFrontmostApplication : nil
+        let windowsToRestoreBehind = suppressedBackgroundMainWindows
         previousFrontmostApplication = nil
+        suppressedBackgroundMainWindows = []
         removeEventMonitors()
         inputField = nil
         panel?.orderOut(nil)
@@ -2029,6 +2055,13 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
         viewModel = nil
         if let appToRestore, !appToRestore.isTerminated {
             _ = appToRestore.activate()
+        }
+        if !windowsToRestoreBehind.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                for window in windowsToRestoreBehind where !window.isVisible && !NSApp.isActive {
+                    window.orderBack(nil)
+                }
+            }
         }
     }
 
