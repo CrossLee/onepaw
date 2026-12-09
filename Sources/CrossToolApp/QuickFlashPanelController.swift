@@ -1887,18 +1887,19 @@ private struct QuickFlashNativeTextField: NSViewRepresentable {
 
 // MARK: - Floating Borderless Panel Controller
 
-private final class QuickFlashPanel: NSPanel {
+final class QuickFlashPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
 @MainActor
 final class QuickFlashPanelController: NSObject, NSWindowDelegate {
-    private var panel: QuickFlashPanel?
+    private(set) var panel: QuickFlashPanel?
     private var viewModel: QuickFlashViewModel?
     private weak var inputField: NSTextField?
     private var localKeyMonitor: Any?
     private var globalClickMonitor: Any?
+    private var previousFrontmostApplication: NSRunningApplication?
     private var lastObservedPasteboardChangeCount: Int = NSPasteboard.general.changeCount
     private var lastClipboardChangeDate: Date = .distantPast
     private var pasteboardPollTimer: Timer?
@@ -1921,7 +1922,7 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
 
     func toggle() {
         if isVisible {
-            dismiss()
+            dismiss(restorePreviousApp: true)
         } else {
             present()
         }
@@ -1932,8 +1933,16 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
         refreshPasteboardRecency()
         let copiedRecently = Date().timeIntervalSince(lastClipboardChangeDate) <= 8.0
 
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
+           frontmost.processIdentifier != currentPID {
+            previousFrontmostApplication = frontmost
+        } else {
+            previousFrontmostApplication = nil
+        }
+
         let vm = QuickFlashViewModel(appModel: appModel) { [weak self] in
-            self?.dismiss()
+            self?.dismiss(restorePreviousApp: false)
         }
         vm.prepareOnOpen(shouldAutoAttachClipboard: copiedRecently)
         viewModel = vm
@@ -1944,7 +1953,7 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
                 self?.inputField = field
             },
             onDismiss: { [weak self] in
-                self?.dismiss()
+                self?.dismiss(restorePreviousApp: true)
             }
         )
         .environmentObject(appModel)
@@ -1953,31 +1962,52 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
         hosting.sizingOptions = [.preferredContentSize]
         let fitting = hosting.sizeThatFits(in: CGSize(width: 660, height: 640))
 
-        let flashPanel = QuickFlashPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 660, height: max(180, fitting.height)),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
+        let flashPanel = Self.makePanel(
+            size: NSSize(width: 660, height: max(180, fitting.height))
         )
-        flashPanel.isOpaque = false
-        flashPanel.backgroundColor = .clear
-        flashPanel.hasShadow = true
-        flashPanel.level = .floating
-        flashPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        flashPanel.isMovableByWindowBackground = true
-        flashPanel.hidesOnDeactivate = false
         flashPanel.contentViewController = hosting
         flashPanel.delegate = self
 
         positionPanelOnActiveScreen(flashPanel)
         panel = flashPanel
-        NSApp.activate(ignoringOtherApps: true)
-        flashPanel.makeKeyAndOrderFront(nil)
+
+        // Show the floating panel on the active Space FIRST and activate only
+        // this process without `.activateAllWindows` so an existing background
+        // MainWindow is never pulled forward or causes a Space switch.
+        flashPanel.orderFrontRegardless()
+        if !NSApp.isActive {
+            _ = NSRunningApplication.current.activate()
+        }
+        flashPanel.makeKey()
         focusInputField()
         DispatchQueue.main.async { [weak self] in
             self?.focusInputField()
         }
         installEventMonitors()
+    }
+
+    static func makePanel(size: NSSize) -> QuickFlashPanel {
+        let flashPanel = QuickFlashPanel(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        flashPanel.isFloatingPanel = true
+        flashPanel.becomesKeyOnlyIfNeeded = false
+        flashPanel.isOpaque = false
+        flashPanel.backgroundColor = .clear
+        flashPanel.hasShadow = true
+        flashPanel.level = .floating
+        flashPanel.collectionBehavior = [
+            .canJoinAllSpaces,
+            .fullScreenAuxiliary,
+            .transient,
+            .ignoresCycle,
+        ]
+        flashPanel.isMovableByWindowBackground = true
+        flashPanel.hidesOnDeactivate = false
+        return flashPanel
     }
 
     private func focusInputField() {
@@ -1988,17 +2018,22 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    func dismiss() {
+    func dismiss(restorePreviousApp: Bool = false) {
+        let appToRestore = restorePreviousApp ? previousFrontmostApplication : nil
+        previousFrontmostApplication = nil
         removeEventMonitors()
         inputField = nil
         panel?.orderOut(nil)
         panel?.contentViewController = nil
         panel = nil
         viewModel = nil
+        if let appToRestore, !appToRestore.isTerminated {
+            _ = appToRestore.activate()
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        dismiss()
+        dismiss(restorePreviousApp: false)
     }
 
     private func positionPanelOnActiveScreen(_ panel: NSPanel) {
@@ -2025,7 +2060,7 @@ final class QuickFlashPanelController: NSObject, NSWindowDelegate {
             }
             switch event.keyCode {
             case 53: // Escape
-                self.dismiss()
+                self.dismiss(restorePreviousApp: true)
                 return nil
             case 9 where event.modifierFlags.contains(.command):
                 // Cmd+V attaches images/files immediately, or classifies clipboard text when query is empty

@@ -1,114 +1,108 @@
+<h1 align="center">一镜 · OnePane</h1>
+
 <p align="center">
-  <img src="docs/assets/onepaw-brand.png" alt="一爪 OnePaw · 电脑小事，一爪搞定" width="820">
+  <strong>一镜之内，桌面高频小事顺手搞定。</strong><br>
+  macOS 原生轻量桌面工具箱：全局闪窗、截图与深色标注、滚动长截图、录屏、本地 OCR、图片压缩、取色、离线翻译、复制历史与局域网快传。
 </p>
 
 <p align="center">
-  截图、OCR、图片压缩、录屏、取色、翻译与局域网分享。<br>
-  一个本地优先、不需要注册账号的桌面工具箱。
-</p>
-
-<p align="center">
-  <a href="#下载">下载安装</a> ·
-  <a href="#截图之后接着把事做完">界面预览</a> ·
-  <a href="#常用工具一处就够">主要功能</a> ·
+  <a href="#下载安装">下载安装</a> ·
+  <a href="#核心功能">核心功能</a> ·
+  <a href="#推荐单手快捷键">快捷键</a> ·
+  <a href="#本地优先与隐私边界">隐私与边界</a> ·
   <a href="https://github.com/CrossLee/onepaw/releases">更新记录</a> ·
   <a href="https://github.com/CrossLee/onepaw/issues">问题反馈</a>
 </p>
 
-## 下载
+---
 
-| 平台 | 最新已发布版本 | 安装包 | 发布状态 |
+## 下载安装
+
+| 平台 | 最新版本 | 安装包 | 状态 |
 | :--- | :--- | :--- | :--- |
-| macOS 14+ · Apple Silicon / Intel | [0.6.19](https://github.com/CrossLee/onepaw/releases/tag/v0.6.19) | **[下载 DMG](https://github.com/CrossLee/onepaw/releases/download/v0.6.19/OnePaw-0.6.19-macos-universal2.dmg)** | Developer ID 签名 · Apple 公证 |
-| Windows 11 · x64 / ARM64 | [0.1.29.0](https://github.com/CrossLee/onepaw/releases/tag/windows-v0.1.29.0-preview) | **[下载 EXE](https://github.com/CrossLee/onepaw/releases/download/windows-v0.1.29.0-preview/OnePaw-Windows-0.1.29.0-Setup.exe)** | 预览版 · 尚未签名 |
+| **macOS 14+** · Apple Silicon / Intel | [v2.0.7](https://github.com/CrossLee/onepaw/releases/tag/v2.0.7) | **[下载 DMG](https://github.com/CrossLee/onepaw/releases/download/v2.0.7/OnePane-2.0.7-macos-universal2.dmg)** · [PKG](https://github.com/CrossLee/onepaw/releases/download/v2.0.7/OnePane-2.0.7-macos-universal2.pkg) · [ZIP](https://github.com/CrossLee/onepaw/releases/download/v2.0.7/OnePane-2.0.7-macos-universal2.zip) | Developer ID 签名 · Apple 公证 |
+| **Windows 11** | — | — | **开发中** |
 
-Mac 备用安装方式：[PKG](https://github.com/CrossLee/onepaw/releases/download/v0.6.19/OnePaw-0.6.19-macos-universal2.pkg) · [ZIP](https://github.com/CrossLee/onepaw/releases/download/v0.6.19/OnePaw-0.6.19-macos-universal2.zip)。版本信息更新于 **2026-12-07**。
+> 提示：GitHub Release 页面中的 `Source code` 是源码压缩包，不是安装包。macOS 正式安装包为 Universal 2 通用二进制，原生支持 Apple Silicon 与 Intel，无需 Rosetta。
 
-Windows 安装器可直接双击，自动选择架构，不需要操作 PowerShell。当前仍是未签名预览版，可能出现“未知发布者”提示，部分设备策略会阻止安装；不要关闭安全保护来绕过限制。[签名进度与说明](docs/windows-signing.md)
+---
 
-macOS 0.6.6 是首个以“一爪.app”正式发布的 Mac 版本；Windows 新版仍按独立流水线验证并发布为未签名预览版。两端既有安装身份和数据目录继续保留。[更名与升级兼容说明](docs/branding.md)
+## 核心功能
 
-GitHub 的 “Source code” 是源码，不是安装包。
+### 1. 全局闪窗（`⌥ Space`）
+- 随时在任意应用与桌面空间上方浮出命令面板，**不拉起主界面、不切屏打断当前工作**。
+- 智能识别剪贴板内容（文本、链接、JSON、图片、文件），支持即时内联动作、快速启动工具与 `Esc` 秒关归还焦点。
 
-## 截图之后，接着把事做完
+### 2. 截图、滚动长截图与深色编辑器
+- **7 种截图模式**：区域截图（`⌥ A`）、窗口截图（`⌥ W`）、滚动长截图（`⌥ S`）、全屏截图、延时全屏、带壳截图与多窗口截图；双屏环境下主屏与外接副屏均可直接框选。
+- **高精度滚动长截图**：1px 全范围内容行匹配，兼容卡片分隔线、深色留白界面、固定顶底栏与滚动条，支持自动连续采集拼接。
+- **现代深色截图编辑器**：截图完成自动复制原图到剪贴板，编辑界面按 Retina 像素自适应展示并支持缩放；内置矩形/椭圆（描边与填充）、直线、箭头、画笔、荧光笔、马赛克与高斯模糊（框选/涂抹）、文字胶囊、自动递增序号、无损可撤销裁剪、本机 Vision OCR 识字、一键贴图置顶（`S`）以及 `Esc` 直接关闭。
 
-选区域、选窗口，或截一张长图。截图完成就自动复制原图；需要时继续标注、识别文字，或钉在屏幕上边看边操作。
+### 3. 屏幕录屏（`⌥ R` / `⌥ E`）
+- 支持录制当前屏幕、跨屏框选区域或单个窗口，60 fps MP4 输出，按需采集系统声音与鼠标指针。
+- 录制期间菜单栏显示状态提示并提供悬浮停止入口与全局停止快捷键，完成后自动保存至本机录屏目录并可一键分享。
 
-<p align="center">
-  <img src="docs/assets/macos-capture.jpg" alt="macOS 实际截图工具页，包含区域、窗口、全屏、延时、带壳、多窗口和长截图入口" width="1040">
-</p>
+### 4. 局域网快传与共享日历
+- 本机启动轻量局域网 HTTP 服务，同一网络下的手机/电脑用浏览器扫码或打开链接即可查看、下载、上传文件、图片、文字与可点击网页链接，无需安装客户端。
+- 内置 **26 周共享日历热力图**，按日期快速回溯历史共享记录；支持自定义 6–24 位访问码，更换访问码后旧链接立即失效。
 
-<p align="center"><sub>真实 macOS 界面，采集自本地 0.6.6（47）开发构建，非正式发行包。截图页展示首次授权状态；快捷键以你的设置为准。</sub></p>
+### 5. 复制历史
+- 自动在本地记录最近复制的文字与图片（可配保留条数），采用按视口懒加载与缩略图缓存，支持关键词检索、查看完整内容、再次复制、一键发往翻译或局域网共享。
 
-## 常用工具，一处就够
+### 6. 图片压缩与屏幕取色（`⌥ C`）
+- **批量图片压缩**：本地处理 PNG / JPEG / HEIC / TIFF，支持目标体积与尺寸限制，不覆盖原文件；支持从 Finder「打开方式 → 一镜」直接自动压缩并定位结果。
+- **屏幕取色**：实时吸取 sRGB 颜色并自动复制，支持 HEX / RGB / HSL 切换与最近颜色色板。
 
-- **截图、标注、识字** — 画笔、箭头、矩形、马赛克、文字和自动递增序号；Mac 使用本机 Vision 自动 OCR。在截图编辑器中按 `S` 把当前截图变成置顶小贴图，滚轮缩放，`Esc` 关闭。
-- **图片压缩** — 本地批量处理，兼顾清晰度与体积，不覆盖原图。Mac 的 Finder“打开方式 → 一爪”可自动压缩 PNG、JPEG/JFIF、HEIC、TIFF，保持原格式和后缀，完成后定位结果。
-- **屏幕录制** — 录屏幕、窗口或指定区域，按需保留系统声音和鼠标指针。录制时菜单栏显示闪烁状态，并提供置顶停止按钮和可配置的停止快捷键；成片保存后自动打开所在目录。Mac 当前不采集麦克风，成片默认只保存在本机。
-- **屏幕取色** — 提取标准 sRGB 颜色，复制 HEX、RGB 或 HSL，保存最近使用的颜色。
-- **本机翻译** — 双栏翻译，也可为选中文字设置快捷中英互译。Mac 需要 macOS 15+；两平台首次准备语言模型可能需要联网。
-- **开发工具** — 在本机完成严格 JSON 格式化、UTF-8 Base64 编码和批量 UUID 生成；内容不会上传，也不会自动加入共享区。可为“格式化剪贴板 JSON”设置全局快捷键，复制 JSON 后一键打开并自动格式化。
-- **复制历史** — 在本机保留最近复制的文字与图片，可配置保留条数，并支持查看完整内容、再次复制和删除。
-- **Mac 滚动方向** — 在「Mac 设置」里为鼠标滚轮和触控板分别选择自然、传统或跟随系统。默认关闭，启用需辅助功能权限；退出一爪即恢复系统方向。
-- **局域网分享** — 分享文件、图片、文字和链接。其他人用浏览器即可查看、下载、上传，不需要安装客户端；Mac 会在本机保存共享清单，重启后恢复记录，升级首次启动也会自动找回接收箱内已有文件。Mac 和 Windows 默认使用 10 位随机访问码，也可改成 6–24 位自定义访问码。换码后旧链接立即失效，你也随时可以停止共享。
+### 7. 本机离线翻译与开发工具
+- **本机翻译（`⌥ T`）**：基于 macOS 15+ Apple 系统本地翻译能力，提供双栏翻译、全局划词快译与分页翻译历史。
+- **开发工具**：本地完成严格 JSON 格式化、UTF-8 Base64 编解码与批量 UUID 生成。
+- **Mac 滚动方向分离**：在设置中为鼠标滚轮与触控板分别配置自然/传统滚动方向（退出应用自动恢复系统设置）。
+- **Finder 复制路径**：通过 macOS「服务」菜单在后台复制选中文件/文件夹路径，不弹出主窗口。
 
-此外还提供自定义全局快捷键（包括显示一爪主界面）、登录时启动，以及文件/文件夹的右键复制路径。Mac 的复制路径位于 Finder“服务”菜单，后台完成，不弹主界面。
+---
 
-以上为产品主要能力。Windows 正在持续完善，安装、启动和自动测试通过不代表全部功能已完成实机验收，也不代表已与 Mac 完全一致。[Windows 功能与验证范围](windows/README.md)
+## 推荐单手快捷键
 
-### 颜色，随手就能带走
+支持 `⌥ + 单键` 快捷组合，可在「设置 → 快捷键」自由调整：
 
-<p align="center">
-  <img src="docs/assets/macos-color-picker.jpg" alt="macOS 实际取色页面，显示 HEX、RGB、HSL 与最近颜色" width="1040" loading="lazy">
-</p>
+| 快捷键 | 功能 |
+| :--- | :--- |
+| `⌥ Space` | 呼出 / 关闭全局闪窗 |
+| `⌥ \`` | 显示主界面 |
+| `⌥ A` | 区域截图 |
+| `⌥ W` | 窗口截图 |
+| `⌥ S` | 滚动长截图 |
+| `⌥ T` | 翻译当前选中文字 |
+| `⌥ C` | 屏幕取色 |
+| `⌥ R` | 录制选定区域 |
+| `⌥ E` | 停止录屏 |
 
-<p align="center"><sub>同一 macOS 开发构建实拍。图片未重绘，未替换界面文字。</sub></p>
+---
 
-## 安装与第一次使用
+## 安装与初次使用（macOS）
 
-<details>
-<summary><strong>macOS · 新安装与旧名称升级</strong></summary>
+1. 打开下载的 `.dmg` 文件，将 **一镜.app** 拖入「应用程序」文件夹。
+2. 首次启动后应用轻驻顶部菜单栏；需要主界面时可从菜单栏图标或快捷键打开（主界面打开时会在 Dock 显示图标方便 `⌘Tab` 切屏，关闭后自动退回菜单栏）。
+3. 权限均按需申请：
+   - **屏幕录制权限**：用于截图、长截图、录屏与屏幕取色。
+   - **辅助功能权限**：用于划词翻译读取选中文本、以及开启「鼠标/触控板滚动方向分离」。
+   - **本地网络权限**：用于局域网快传服务。
 
-1. 安装前先退出旧版。首次安装可打开 DMG，将其中的 App 拖入“应用程序”。
-2. 从“应用程序”启动；它常驻菜单栏，不在 Dock 或 `Command+Tab` 中常驻。需要主界面时从菜单栏打开。
-3. 首次截图、录屏按提示授予屏幕录制权限；快捷翻译读取其他 App 的选中文字，以及启用「Mac 设置」的滚动方向调整时，需要辅助功能权限。
+> 系统要求：macOS 14 及以上（本机离线翻译需 macOS 15+）。从旧版升级时，原有用户配置、共享记录与复制历史目录（`~/Library/Application Support/CrossTool`）自动兼容保留。
 
-Universal 2 同时支持 Apple Silicon 与 Intel，无需 Rosetta。macOS 14 可用除本机翻译以外的其他功能；本机翻译需要 macOS 15+。
+---
 
-**从旧名称升级到一爪，请下载 0.6.19 的 PKG。** PKG 会先校验和备份原应用，再归档旧名称实体；请勿提前删除旧应用或用户数据。DMG/ZIP 不自动迁移旧名称，直接拖入可能留下两个应用目录。
+## 本地优先与隐私边界
 
-安装并打开一次后，系统才会注册 Finder 服务；若“复制路径”未显示，可检查系统键盘快捷键中的“服务”。
+- **无账号、无云端上传**：截图、OCR、图片压缩、复制历史、开发工具与本地翻译均在本机完成（首次使用 Apple 翻译下载系统语言包除外）。
+- **分享由你主动触发**：自动复制截图、OCR、录屏与翻译结果不会自动公开到局域网共享区。
+- **仅限可信局域网**：快传服务不内置公网穿透，请勿将服务端口暴露到公网；访问码用于防止局域网内误访问，可随时重置或停止服务。
 
-</details>
+---
 
-<details>
-<summary><strong>Windows · 双击中文安装程序</strong></summary>
+## 从源码构建（macOS）
 
-1. 使用自己的、具有管理员权限的 Windows 账户；升级前先退出旧版。
-2. 双击下载的 `Setup.exe`，确认系统管理员授权，按向导点击“安装”“完成”。新版文件名为 `OnePaw-Windows-版本号-Setup.exe`。
-3. 从开始菜单打开应用，或在安装完成页选择立即打开；更名版开始菜单显示“一爪”。
-
-需要 Windows 11 build 22000 或更高版本，支持 x64 / ARM64，安装包包含运行所需组件。安装本身无需联网；首次下载翻译模型需要联网。
-
-当前包尚未签名。如果设备策略阻止运行，请联系管理员，不要关闭安全功能。预览版转正式签名版将涉及包身份与数据迁移，正式迁移方案尚未发布，请先保留旧安装与数据。
-
-</details>
-
-## 本地优先，边界清楚
-
-- **内容留在本机。** 截图 OCR、图片压缩和翻译处理不上传到 OnePaw 自建云服务。首次语言模型下载与内容处理是两回事。
-- **分享由你决定。** 自动复制截图、OCR 识字、录屏和翻译不会把内容自动加入共享区。
-- **面向局域网分享。** 不内置公网穿透或云端中继，请勿将服务端口映射到公网。访问码会明文包含在链接、二维码和浏览器历史中，它用于限制误访问，不等同于加密密码。能访问服务且持有当前分享链接的人可以查看、下载和上传，请只发给可信参与者；需要撤销旧链接时可立即更换访问码或停止共享。
-- **保留原文件。** 压缩只在结果确实更小时保存新文件，不承诺所有图片都能达到指定体积，也不把有损压缩称为无损。
-
-Mac 兼容数据目录为 `~/Library/Application Support/crosstool`。浏览器上传单文件上限为 256 MB；本地网络、屏幕录制和辅助功能权限均按使用场景申请。
-
-## 从源码构建
-
-<details>
-<summary><strong>macOS · Swift / SwiftUI</strong></summary>
-
-需要 Xcode 26 或更高版本（包含 macOS 26 SDK）。这是源码构建要求，应用运行最低系统仍为 macOS 14。在 Mac 上运行：
+需要 macOS 15+ 与 Xcode 26 及以上工具链（运行最低目标仍为 macOS 14）：
 
 ```bash
 git clone https://github.com/CrossLee/onepaw.git
@@ -117,33 +111,17 @@ swift test
 ./scripts/build-app.sh
 ```
 
-开发 App 输出到 `dist/development.noindex/一爪.app`。开发脚本优先使用 Apple Development 证书，没有证书时使用 ad-hoc 签名；这不等于正式发行签名。输出目录避免被系统索引成重复应用。
-
-正式 DMG、PKG、ZIP 需要 Developer ID 证书及 `notarytool` 钥匙串 profile：
+正式签名与 Apple 公证打包（需配置 Developer ID 证书与 `notarytool` 钥匙串 profile）：
 
 ```bash
 CROSSTOOL_NOTARY_PROFILE=<profile> ./scripts/build-release.sh
 ```
 
-安装身份 `com.cross.crosstool`、PKG receipt 与既有数据路径均为兼容标识，不随仓库改名变更。
+---
 
-</details>
+## 校验与反馈
 
-<details>
-<summary><strong>Windows · .NET / WinUI 3</strong></summary>
+- 每个 Release 均附带 `SHA256SUMS.txt`，可在下载目录运行 `shasum -a 256 -c SHA256SUMS.txt` 校验完整性。
+- 欢迎在 [Issues](https://github.com/CrossLee/onepaw/issues) 反馈问题或建议（请附上 macOS 版本、芯片架构、应用版本及复现步骤）。
 
-macOS 与 Windows 现统一在 `main` 维护。Windows 原生代码、测试和安装器位于 [`windows/`](windows/)，macOS 保留现有 Swift 工程结构；两端独立构建、独立发布。
-
-请按 [Windows 构建文档](windows/README.md) 准备开发环境。可信发布的身份、证书、安装器签名与旧预览迁移要求见 [Windows 签名说明](docs/windows-signing.md)。
-
-</details>
-
-代码合并和日常推送只触发验证，不会自动发布安装包。两端共用品牌与浏览器页面资源；修改公共网页时会同时触发 Mac 和 Windows 检查。详见[仓库结构与发布约定](docs/platform-workflow.md)。
-
-## 下载校验与反馈
-
-每个发布页都附有 `SHA256SUMS.txt`。Mac 安装包可在同目录运行 `shasum -a 256 -c SHA256SUMS.txt`；Windows 可在开发者工具中计算 SHA-256 后比对。普通用户不需要执行命令才能安装。
-
-遇到问题，欢迎在 [Issues](https://github.com/CrossLee/onepaw/issues) 留下系统版本、处理器架构、App 版本与复现步骤。截图前请遮住私人内容，不要提交分享令牌、证书私钥或密码。
-
-<p align="center"><sub>一爪 OnePaw · 电脑小事，一爪搞定</sub></p>
+<p align="center"><sub>一镜 · OnePane — 本地优先的 macOS 桌面效率工具箱</sub></p>
