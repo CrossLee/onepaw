@@ -47,6 +47,64 @@ enum ClipboardHistoryPasteboardAccessState: Equatable, Sendable {
     }
 }
 
+struct ClipboardHistoryRowPresentation: Identifiable, Equatable {
+    let id: UUID
+    let item: ClipboardHistoryItem
+    let isImage: Bool
+    let previewText: String
+    let detailSummary: String
+    let timestampLabel: String
+    let accessibilitySummary: String
+    let searchText: String
+
+    @MainActor
+    static func make(
+        for item: ClipboardHistoryItem,
+        relativeTo now: Date = Date()
+    ) -> ClipboardHistoryRowPresentation {
+        let timestampLabel = OnePaneFormatters.conciseTimestamp(item.createdAt, relativeTo: now)
+        let formattedDate = OnePaneFormatters.shortDateTime(item.createdAt)
+        switch item.content {
+        case .text(let text):
+            let previewLimit = 220
+            let prefixSlice = text.prefix(previewLimit + 1)
+            let isTruncated = prefixSlice.count > previewLimit
+            let preview: String
+            if isTruncated {
+                preview = String(prefixSlice.prefix(previewLimit)) + "…"
+            } else {
+                preview = text
+            }
+            let count = text.count
+            let detailSummary = "\(count) 个字符"
+            let singleLine = preview.replacingOccurrences(of: "\n", with: " ")
+            return ClipboardHistoryRowPresentation(
+                id: item.id,
+                item: item,
+                isImage: false,
+                previewText: preview,
+                detailSummary: detailSummary,
+                timestampLabel: timestampLabel,
+                accessibilitySummary: "查看完整文字内容，\(singleLine)，\(detailSummary)，\(formattedDate)",
+                searchText: text.lowercased()
+            )
+        case .image(let metadata):
+            let size = OnePaneFormatters.fileSize(metadata.byteCount)
+            let detailSummary = "\(metadata.pixelWidth) × \(metadata.pixelHeight) · \(size)"
+            return ClipboardHistoryRowPresentation(
+                id: item.id,
+                item: item,
+                isImage: true,
+                previewText: "图片",
+                detailSummary: detailSummary,
+                timestampLabel: timestampLabel,
+                accessibilitySummary: "查看完整图片，\(metadata.pixelWidth) × \(metadata.pixelHeight)，\(size)，\(formattedDate)",
+                searchText: "图片 image png"
+            )
+        }
+    }
+}
+
 @MainActor
 final class ClipboardHistoryFeatureModel: ObservableObject {
     static let enabledDefaultsKey = "clipboardHistory.enabled.v1"
@@ -55,6 +113,7 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
     static let allowedMaximumItemCount = 1 ... 200
 
     @Published private(set) var items: [ClipboardHistoryItem] = []
+    @Published private(set) var rowPresentations: [ClipboardHistoryRowPresentation] = []
     @Published private(set) var isEnabled: Bool
     @Published private(set) var maximumItemCount: Int
     @Published private(set) var lastError: String?
@@ -71,9 +130,10 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
     private var lastSeenChangeCount: Int?
     private var captureRevision: UInt64 = 0
     private var maximumItemCountRevision: UInt64 = 0
+    private var inFlightThumbnailTasks: [UUID: Task<NSImage?, Never>] = [:]
     private let thumbnailCache: NSCache<NSUUID, NSImage> = {
         let cache = NSCache<NSUUID, NSImage>()
-        cache.countLimit = 64
+        cache.countLimit = 200
         return cache
     }()
 
@@ -294,6 +354,8 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
         guard let store else { return }
         do {
             _ = try await store.delete(id: item.id)
+            inFlightThumbnailTasks[item.id]?.cancel()
+            inFlightThumbnailTasks[item.id] = nil
             thumbnailCache.removeObject(forKey: item.id as NSUUID)
             await reload()
             lastError = nil
@@ -310,6 +372,10 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
         guard let store else { return }
         do {
             try await store.clear()
+            for task in inFlightThumbnailTasks.values {
+                task.cancel()
+            }
+            inFlightThumbnailTasks.removeAll()
             thumbnailCache.removeAllObjects()
             await reload()
             lastError = nil
@@ -318,20 +384,43 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
         }
     }
 
+    func cachedThumbnail(for id: UUID) -> NSImage? {
+        thumbnailCache.object(forKey: id as NSUUID)
+    }
+
     func thumbnail(for item: ClipboardHistoryItem) async -> NSImage? {
         guard case .image = item.content, let store else { return nil }
         if let cached = thumbnailCache.object(forKey: item.id as NSUUID) { return cached }
-        guard let data = try? await store.imageData(for: item.id),
-              let decoded = await imageDecoder.decode(data, maximumPixelSize: 192) else {
-            return nil
+        if let existingTask = inFlightThumbnailTasks[item.id] {
+            return await existingTask.value
         }
-        let image = decoded.image
-        let thumbnail = NSImage(
-            cgImage: image,
-            size: NSSize(width: image.width, height: image.height)
-        )
-        thumbnailCache.setObject(thumbnail, forKey: item.id as NSUUID)
-        return thumbnail
+
+        let itemID = item.id
+        let task = Task<NSImage?, Never> { [weak self] in
+            guard let self else { return nil }
+            let decoded: ClipboardHistoryDecodedImage?
+            if let fileURL = try? await store.imageURL(for: itemID) {
+                decoded = await Task.detached(priority: .utility) {
+                    ClipboardHistoryImageDecoder.decodeURL(fileURL, maximumPixelSize: 160)
+                }.value
+            } else if let data = try? await store.imageData(for: itemID) {
+                decoded = await self.imageDecoder.decode(data, maximumPixelSize: 160)
+            } else {
+                decoded = nil
+            }
+            guard !Task.isCancelled, let decoded else { return nil }
+            let image = decoded.image
+            let thumbnail = NSImage(
+                cgImage: image,
+                size: NSSize(width: image.width, height: image.height)
+            )
+            self.thumbnailCache.setObject(thumbnail, forKey: itemID as NSUUID)
+            return thumbnail
+        }
+        inFlightThumbnailTasks[itemID] = task
+        let result = await task.value
+        inFlightThumbnailTasks[itemID] = nil
+        return result
     }
 
     func detailImage(for item: ClipboardHistoryItem) async -> NSImage? {
@@ -354,6 +443,20 @@ final class ClipboardHistoryFeatureModel: ObservableObject {
         guard let store else { return }
         let latestItems = await store.snapshot()
         items = latestItems
+        let now = Date()
+        rowPresentations = latestItems.map {
+            ClipboardHistoryRowPresentation.make(for: $0, relativeTo: now)
+        }
+    }
+
+    func refreshRelativeTimestamps(relativeTo now: Date = Date()) {
+        guard !items.isEmpty else { return }
+        let updated = items.map {
+            ClipboardHistoryRowPresentation.make(for: $0, relativeTo: now)
+        }
+        if updated != rowPresentations {
+            rowPresentations = updated
+        }
     }
 
     func suppressSensitivePasteboardWrite(_ body: () -> Void) {
@@ -483,6 +586,29 @@ private actor ClipboardHistoryCaptureProcessor: ClipboardHistoryCaptureProcessin
 /// ImageIO work is serialized away from the main actor so opening a long
 /// image history cannot launch hundreds of full-cost decodes on the UI thread.
 private actor ClipboardHistoryImageDecoder {
+    nonisolated static func decodeURL(
+        _ fileURL: URL,
+        maximumPixelSize: Int
+    ) -> ClipboardHistoryDecodedImage? {
+        guard !Task.isCancelled else { return nil }
+        let boundedPixelSize = min(max(maximumPixelSize, 1), 4_096)
+        guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(
+                  source,
+                  0,
+                  [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceShouldCacheImmediately: true,
+                      kCGImageSourceThumbnailMaxPixelSize: boundedPixelSize,
+                  ] as CFDictionary
+              ) else {
+            return nil
+        }
+        guard !Task.isCancelled else { return nil }
+        return ClipboardHistoryDecodedImage(image: image)
+    }
+
     func decode(
         _ data: Data,
         maximumPixelSize: Int
@@ -581,15 +707,9 @@ private enum HistorySegment: String, CaseIterable, Identifiable {
 
 struct HistoryPage: View {
     @EnvironmentObject private var model: AppModel
-    @State private var segment: HistorySegment = .clipboard
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                ClipboardHistoryListContent(model: model.clipboardHistory)
-            }
-            .padding(22)
-        }
+        ClipboardHistoryListContent(model: model.clipboardHistory)
     }
 }
 
@@ -600,81 +720,82 @@ private struct ClipboardHistoryListContent: View {
     @State private var selectedItem: ClipboardHistoryItem?
     @State private var searchText = ""
 
-    private var filteredItems: [ClipboardHistoryItem] {
+    private var filteredPresentations: [ClipboardHistoryRowPresentation] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return model.items }
-        return model.items.filter { item in
-            switch item.content {
-            case .text(let text):
-                return text.lowercased().contains(query)
-            case .image:
-                return "图片 image png".contains(query)
-            }
-        }
+        guard !query.isEmpty else { return model.rowPresentations }
+        return model.rowPresentations.filter { $0.searchText.contains(query) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13))
-                        .foregroundStyle(OnePaneTheme.ink3)
-                    TextField("搜索复制历史…", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(OnePaneTheme.ink1)
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(OnePaneTheme.ink3)
+        let rows = filteredPresentations
+        let lastID = rows.last?.id
+
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13))
+                            .foregroundStyle(OnePaneTheme.ink3)
+                        TextField("搜索复制历史…", text: $searchText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(OnePaneTheme.ink1)
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(OnePaneTheme.ink3)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(OnePaneTheme.tileFill)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+
+                    WarmPillBadge(text: "\(rows.count)/\(model.maximumItemCount)")
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(OnePaneTheme.tileFill)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
+                .padding(.bottom, 14)
+
+                if let guidance = model.pasteboardAccessState.guidance {
+                    HStack(spacing: 12) {
+                        Label(guidance, systemImage: "hand.raised")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 12)
+                        if model.pasteboardAccessState.needsSettingsButton {
+                            Button("打开系统设置") {
+                                model.openPasteboardPrivacySettings()
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(Color.orange.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .padding(.bottom, 14)
                 }
 
-                WarmPillBadge(text: "\(filteredItems.count)/\(model.maximumItemCount)")
-            }
-
-            if let guidance = model.pasteboardAccessState.guidance {
-                HStack(spacing: 12) {
-                    Label(guidance, systemImage: "hand.raised")
+                if let lastError = model.lastError {
+                    Label(lastError, systemImage: "exclamationmark.triangle")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 12)
-                    if model.pasteboardAccessState.needsSettingsButton {
-                        Button("打开系统设置") {
-                            model.openPasteboardPrivacySettings()
-                        }
-                    }
+                        .foregroundStyle(.orange)
+                        .padding(.bottom, 14)
                 }
-                .padding(14)
-                .background(Color.orange.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
 
-            if let lastError = model.lastError {
-                Label(lastError, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-            }
+                // Card header (directly inside LazyVStack so rows below stay truly virtualized)
+                ClipboardHistorySectionHeader(title: "最近复制（\(rows.count)）")
 
-            ContentSection(
-                title: "最近复制（\(filteredItems.count)）"
-            ) {
-                if filteredItems.isEmpty {
+                if rows.isEmpty {
                     EmptyContentRow(
                         systemImage: model.isEnabled ? "doc.on.clipboard" : "pause.circle",
                         text: !searchText.isEmpty
@@ -683,34 +804,79 @@ private struct ClipboardHistoryListContent: View {
                                 ? "复制文字或图片后，会显示在这里"
                                 : "复制记录已停用，可在设置中重新开启")
                     )
+                    .background(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 0,
+                            bottomLeadingRadius: 13,
+                            bottomTrailingRadius: 13,
+                            topTrailingRadius: 0,
+                            style: .continuous
+                        )
+                        .fill(OnePaneTheme.tileFill)
+                    )
+                    .overlay {
+                        BottomRoundedCardBorder(radius: 13)
+                            .stroke(OnePaneTheme.tileBorder, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
                 } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(filteredItems) { item in
-                            ClipboardHistoryRow(
-                                item: item,
-                                model: model,
-                                onOpen: { selectedItem = item }
-                            )
-                            if item.id != filteredItems.last?.id { Divider() }
-                        }
+                    ForEach(rows) { presentation in
+                        let isLast = presentation.id == lastID
+                        ClipboardHistoryRow(
+                            presentation: presentation,
+                            cachedThumbnail: presentation.isImage
+                                ? model.cachedThumbnail(for: presentation.id)
+                                : nil,
+                            isLast: isLast,
+                            loadThumbnail: {
+                                await model.thumbnail(for: presentation.item)
+                            },
+                            onOpen: { selectedItem = presentation.item },
+                            onTranslate: { text in
+                                appModel.presentTextTranslation(with: text)
+                            },
+                            onShare: { text in
+                                _ = appModel.addText(text)
+                            },
+                            onCopy: {
+                                Task { await model.copy(presentation.item) }
+                            },
+                            onDelete: {
+                                Task { await model.delete(presentation.item) }
+                            }
+                        )
                     }
                 }
-            }
 
-            HStack {
-                Text("最多保留 \(model.maximumItemCount) 条")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(OnePaneTheme.ink3)
-                Spacer()
-                WarmActionButton(
-                    title: "清空复制记录",
-                    systemImage: "trash",
-                    role: .destructive,
-                    isDisabled: model.items.isEmpty,
-                    compact: true
-                ) {
-                    showingClearConfirmation = true
+                HStack {
+                    Text("最多保留 \(model.maximumItemCount) 条")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(OnePaneTheme.ink3)
+                    Spacer()
+                    WarmActionButton(
+                        title: "清空复制记录",
+                        systemImage: "trash",
+                        role: .destructive,
+                        isDisabled: model.items.isEmpty,
+                        compact: true
+                    ) {
+                        showingClearConfirmation = true
+                    }
                 }
+                .padding(.top, 14)
+            }
+            .padding(22)
+        }
+        .task {
+            model.refreshRelativeTimestamps()
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(60))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                model.refreshRelativeTimestamps()
             }
         }
         .confirmationDialog(
@@ -730,79 +896,209 @@ private struct ClipboardHistoryListContent: View {
     }
 }
 
-private struct ClipboardHistoryRow: View {
-    @EnvironmentObject private var appModel: AppModel
-    let item: ClipboardHistoryItem
-    @ObservedObject var model: ClipboardHistoryFeatureModel
-    let onOpen: () -> Void
-    @State private var thumbnail: NSImage?
+private struct ClipboardHistorySectionHeader: View {
+    let title: String
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button(action: onOpen) {
-                HStack(spacing: 14) {
-                    preview
-                    VStack(alignment: .leading, spacing: 5) {
-                        summary
-                        HStack(spacing: 5) {
-                            detail
-                            Text("·")
-                            Text(item.createdAt, style: .relative)
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 12)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(OnePaneTheme.ink2)
+                Spacer()
             }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .help("查看完整内容")
-            .accessibilityLabel(detailAccessibilityLabel)
-            .accessibilityHint("打开弹窗查看完整内容")
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            Rectangle()
+                .fill(OnePaneTheme.hairline)
+                .frame(height: 1)
+        }
+        .background(
+            UnevenRoundedRectangle(
+                topLeadingRadius: 13,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 13,
+                style: .continuous
+            )
+            .fill(OnePaneTheme.tileFill)
+        )
+        .overlay {
+            TopRoundedCardBorder(radius: 13)
+                .stroke(OnePaneTheme.tileBorder, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
 
-            HStack(spacing: 6) {
-                if case .text(let text) = item.content {
-                    WarmIconButton(systemImage: "character.book.closed", help: "翻译这段文字") {
-                        appModel.presentTextTranslation(with: text)
-                    }
-                    WarmIconButton(systemImage: "dot.radiowaves.left.and.right", help: "加入局域网共享") {
-                        _ = appModel.addText(text)
-                    }
-                }
+private struct TopRoundedCardBorder: Shape {
+    let radius: CGFloat
 
-                WarmIconButton(systemImage: "doc.on.doc", help: "复制回剪贴板") {
-                    Task { await model.copy(item) }
+    func path(in rect: CGRect) -> Path {
+        let inset = rect.insetBy(dx: 0.5, dy: 0.5)
+        let r = min(radius, inset.width / 2, inset.height)
+        var path = Path()
+        path.move(to: CGPoint(x: inset.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: inset.minX, y: inset.minY + r))
+        path.addQuadCurve(
+            to: CGPoint(x: inset.minX + r, y: inset.minY),
+            control: CGPoint(x: inset.minX, y: inset.minY)
+        )
+        path.addLine(to: CGPoint(x: inset.maxX - r, y: inset.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: inset.maxX, y: inset.minY + r),
+            control: CGPoint(x: inset.maxX, y: inset.minY)
+        )
+        path.addLine(to: CGPoint(x: inset.maxX, y: rect.maxY))
+        return path
+    }
+}
+
+private struct BottomRoundedCardBorder: Shape {
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let inset = rect.insetBy(dx: 0.5, dy: 0.5)
+        let r = min(radius, inset.width / 2, inset.height)
+        var path = Path()
+        path.move(to: CGPoint(x: inset.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: inset.minX, y: inset.maxY - r))
+        path.addQuadCurve(
+            to: CGPoint(x: inset.minX + r, y: inset.maxY),
+            control: CGPoint(x: inset.minX, y: inset.maxY)
+        )
+        path.addLine(to: CGPoint(x: inset.maxX - r, y: inset.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: inset.maxX, y: inset.maxY - r),
+            control: CGPoint(x: inset.maxX, y: inset.maxY)
+        )
+        path.addLine(to: CGPoint(x: inset.maxX, y: rect.minY))
+        return path
+    }
+}
+
+private struct ClipboardHistoryRow: View {
+    let presentation: ClipboardHistoryRowPresentation
+    let cachedThumbnail: NSImage?
+    let isLast: Bool
+    let loadThumbnail: () async -> NSImage?
+    let onOpen: () -> Void
+    let onTranslate: (String) -> Void
+    let onShare: (String) -> Void
+    let onCopy: () -> Void
+    let onDelete: () -> Void
+
+    @State private var loadedThumbnail: NSImage?
+
+    var body: some View {
+        let resolvedThumbnail = loadedThumbnail ?? cachedThumbnail
+
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: onOpen) {
+                    HStack(spacing: 14) {
+                        preview(thumbnail: resolvedThumbnail)
+                        VStack(alignment: .leading, spacing: 5) {
+                            if presentation.isImage {
+                                Text("图片")
+                                    .fontWeight(.medium)
+                            } else {
+                                Text(presentation.previewText)
+                                    .lineLimit(2)
+                            }
+                            HStack(spacing: 5) {
+                                Text(presentation.detailSummary)
+                                Text("·")
+                                Text(presentation.timestampLabel)
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
                 }
-                WarmIconButton(systemImage: "trash", isDestructive: true, help: "删除这条记录") {
-                    Task { await model.delete(item) }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help("查看完整内容")
+                .accessibilityLabel(presentation.accessibilitySummary)
+                .accessibilityHint("打开弹窗查看完整内容")
+
+                HStack(spacing: 6) {
+                    if case .text(let text) = presentation.item.content {
+                        WarmRowIconButton(systemImage: "character.book.closed", help: "翻译这段文字") {
+                            onTranslate(text)
+                        }
+                        WarmRowIconButton(systemImage: "dot.radiowaves.left.and.right", help: "加入局域网共享") {
+                            onShare(text)
+                        }
+                    }
+
+                    WarmRowIconButton(systemImage: "doc.on.doc", help: "复制回剪贴板", action: onCopy)
+                    WarmRowIconButton(systemImage: "trash", isDestructive: true, help: "删除这条记录", action: onDelete)
                 }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            if !isLast {
+                Rectangle()
+                    .fill(OnePaneTheme.hairline)
+                    .frame(height: 1)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .task(id: item.id) {
-            thumbnail = await model.thumbnail(for: item)
+        .background(rowBackground)
+        .overlay(rowBorder)
+        .task(id: presentation.id) {
+            guard presentation.isImage, cachedThumbnail == nil else {
+                if let cachedThumbnail, loadedThumbnail !== cachedThumbnail {
+                    loadedThumbnail = cachedThumbnail
+                }
+                return
+            }
+            loadedThumbnail = await loadThumbnail()
         }
     }
 
     @ViewBuilder
-    private var preview: some View {
-        switch item.content {
-        case .text:
-            RoundedRectangle(cornerRadius: 9)
-                .fill(Color.crossToolAccent.opacity(0.09))
-                .frame(width: 64, height: 48)
-                .overlay {
-                    Image(systemName: "text.alignleft")
-                        .foregroundStyle(Color.crossToolAccent)
-                }
-        case .image:
+    private var rowBackground: some View {
+        if isLast {
+            UnevenRoundedRectangle(
+                topLeadingRadius: 0,
+                bottomLeadingRadius: 13,
+                bottomTrailingRadius: 13,
+                topTrailingRadius: 0,
+                style: .continuous
+            )
+            .fill(OnePaneTheme.tileFill)
+        } else {
+            Rectangle().fill(OnePaneTheme.tileFill)
+        }
+    }
+
+    @ViewBuilder
+    private var rowBorder: some View {
+        if isLast {
+            BottomRoundedCardBorder(radius: 13)
+                .stroke(OnePaneTheme.tileBorder, lineWidth: 1)
+                .allowsHitTesting(false)
+        } else {
+            HStack {
+                Rectangle().fill(OnePaneTheme.tileBorder).frame(width: 1)
+                Spacer()
+                Rectangle().fill(OnePaneTheme.tileBorder).frame(width: 1)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder
+    private func preview(thumbnail: NSImage?) -> some View {
+        if presentation.isImage {
             Group {
                 if let thumbnail {
                     Image(nsImage: thumbnail)
@@ -815,61 +1111,16 @@ private struct ClipboardHistoryRow: View {
             }
             .frame(width: 64, height: 48)
             .background(Color.secondary.opacity(0.07))
-            .clipShape(RoundedRectangle(cornerRadius: 9))
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        } else {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.crossToolAccent.opacity(0.09))
+                .frame(width: 64, height: 48)
+                .overlay {
+                    Image(systemName: "text.alignleft")
+                        .foregroundStyle(Color.crossToolAccent)
+                }
         }
-    }
-
-    @ViewBuilder
-    private var summary: some View {
-        switch item.content {
-        case .text(let text):
-            Text(Self.previewText(text))
-                .lineLimit(2)
-        case .image:
-            Text("图片")
-                .fontWeight(.medium)
-        }
-    }
-
-    @ViewBuilder
-    private var detail: some View {
-        switch item.content {
-        case .text(let text):
-            Text("\(text.count) 个字符")
-        case .image(let metadata):
-            Text(
-                "\(metadata.pixelWidth) × \(metadata.pixelHeight) · "
-                    + ByteCountFormatter.string(
-                        fromByteCount: metadata.byteCount,
-                        countStyle: .file
-                    )
-            )
-        }
-    }
-
-    private static func previewText(_ text: String) -> String {
-        let previewLimit = 320
-        guard text.count > previewLimit else { return text }
-        return String(text.prefix(previewLimit)) + "…"
-    }
-
-    private var detailAccessibilityLabel: String {
-        switch item.content {
-        case .text(let text):
-            let summary = Self.previewText(text)
-                .replacingOccurrences(of: "\n", with: " ")
-            return "查看完整文字内容，\(summary)，\(text.count) 个字符，\(formattedCreatedAt)"
-        case .image(let metadata):
-            let size = ByteCountFormatter.string(
-                fromByteCount: metadata.byteCount,
-                countStyle: .file
-            )
-            return "查看完整图片，\(metadata.pixelWidth) × \(metadata.pixelHeight)，\(size)，\(formattedCreatedAt)"
-        }
-    }
-
-    private var formattedCreatedAt: String {
-        item.createdAt.formatted(date: .abbreviated, time: .shortened)
     }
 }
 

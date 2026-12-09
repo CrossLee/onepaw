@@ -272,7 +272,7 @@ public actor ClipboardHistoryStore {
         }
     }
 
-    public func imageData(for id: UUID) throws -> Data {
+    public func imageURL(for id: UUID) throws -> URL {
         do {
             try Self.ensureStorageIsSafe(directory, itemsDirectory: itemsDirectory)
             guard let item = items.first(where: { $0.id == id }) else {
@@ -287,6 +287,17 @@ public actor ClipboardHistoryStore {
                   try Self.fileSize(at: url) == metadata.byteCount else {
                 throw ClipboardHistoryStoreError.itemNotFound
             }
+            return url
+        } catch let error as ClipboardHistoryStoreError {
+            throw error
+        } catch {
+            throw ClipboardHistoryStoreError.persistenceFailed
+        }
+    }
+
+    public func imageData(for id: UUID) throws -> Data {
+        do {
+            let url = try imageURL(for: id)
             return try Data(contentsOf: url, options: [.mappedIfSafe])
         } catch let error as ClipboardHistoryStoreError {
             throw error

@@ -297,16 +297,13 @@ struct SharedItemRow: View {
     let item: SharedItem
     let showsRemove: Bool
     var showsPublish = false
-    @State private var isHovering = false
     @State private var isHoveringLink = false
 
-    private var webURL: URL? {
-        item.detectedWebURL
-    }
-
     var body: some View {
+        let webURL = item.detectedWebURL
+
         HStack(spacing: 12) {
-            thumbnail
+            thumbnail(webURL: webURL)
             VStack(alignment: .leading, spacing: 3) {
                 if let webURL {
                     Button {
@@ -339,7 +336,7 @@ struct SharedItemRow: View {
                 }
                 HStack(spacing: 5) {
                     if let bytes = item.byteCount {
-                        Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                        Text(OnePaneFormatters.fileSize(bytes))
                             .monospacedDigit()
                     }
                     if item.direction == .incoming {
@@ -358,77 +355,65 @@ struct SharedItemRow: View {
             HStack(spacing: 6) {
                 if item.kind == .text {
                     if let webURL {
-                        Button {
+                        WarmRowIconButton(
+                            systemImage: "arrow.up.right.square",
+                            tint: OnePaneTheme.sky,
+                            size: 26,
+                            circular: true,
+                            help: "在默认浏览器中打开"
+                        ) {
                             model.openSharedLink(webURL)
-                        } label: {
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.system(size: 12))
-                                .foregroundStyle(OnePaneTheme.sky)
-                                .frame(width: 26, height: 26)
-                                .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
                         }
-                        .buttonStyle(.plain)
-                        .help("在默认浏览器中打开")
                     }
-                    Button {
+                    WarmRowIconButton(
+                        systemImage: "doc.on.doc",
+                        tint: OnePaneTheme.ink2,
+                        size: 26,
+                        circular: true,
+                        help: webURL == nil ? "复制文字" : "复制链接"
+                    ) {
                         model.copyText(item)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 12))
-                            .foregroundStyle(OnePaneTheme.ink2)
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
                     }
-                    .buttonStyle(.plain)
-                    .help(webURL == nil ? "复制文字" : "复制链接")
                 } else {
-                    Button {
+                    WarmRowIconButton(
+                        systemImage: "folder",
+                        tint: OnePaneTheme.ink2,
+                        size: 26,
+                        circular: true,
+                        help: "在 Finder 中显示"
+                    ) {
                         model.reveal(item)
-                    } label: {
-                        Image(systemName: "folder")
-                            .font(.system(size: 12))
-                            .foregroundStyle(OnePaneTheme.ink2)
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
                     }
-                    .buttonStyle(.plain)
-                    .help("在 Finder 中显示")
                 }
                 if showsRemove {
-                    Button(role: .destructive) {
+                    WarmRowIconButton(
+                        systemImage: "trash",
+                        isDestructive: true,
+                        size: 26,
+                        circular: true,
+                        help: "从共享区移除"
+                    ) {
                         model.removePublicItem(item)
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12))
-                            .foregroundStyle(OnePaneTheme.danger.opacity(0.9))
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
                     }
-                    .buttonStyle(.plain)
-                    .help("从共享区移除")
                 } else if showsPublish, item.direction == .incoming {
-                    Button {
+                    WarmRowIconButton(
+                        systemImage: "arrow.up.doc",
+                        tint: OnePaneTheme.gold,
+                        size: 26,
+                        circular: true,
+                        help: "重新加入共享区"
+                    ) {
                         model.publishIncoming(item)
-                    } label: {
-                        Image(systemName: "arrow.up.doc")
-                            .font(.system(size: 12))
-                            .foregroundStyle(OnePaneTheme.gold)
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
                     }
-                    .buttonStyle(.plain)
-                    .help("重新加入共享区")
                 }
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background(isHovering ? Color.white.opacity(0.03) : Color.clear)
-        .onHover { isHovering = $0 }
     }
 
     @ViewBuilder
-    private var thumbnail: some View {
+    private func thumbnail(webURL: URL?) -> some View {
         if item.kind == .image, let url = item.fileURL {
             AsyncDownsampledThumbnail(url: url, maxPixelSize: 128)
                 .frame(width: 44, height: 36)

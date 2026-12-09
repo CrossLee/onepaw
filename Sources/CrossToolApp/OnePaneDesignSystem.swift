@@ -73,14 +73,15 @@ struct WarmVisualEffectView: NSViewRepresentable {
     }
 }
 
-/// Static, Equatable Warm Espresso translucent backdrop. Using this in `.background(...)`
-/// avoids invalidating the underlying `NSVisualEffectView` when foreground tab content changes.
+/// Static, Equatable Warm Espresso backdrop rasterized once to a GPU texture.
+/// Avoids a live behind-window `NSVisualEffectView` blur behind opaque scrolling
+/// content, keeping scroll and resize frame times locked on high-DPI displays.
 struct WarmGlassBackdrop: View, Equatable {
     var material: NSVisualEffectView.Material = .underWindowBackground
 
     var body: some View {
         ZStack {
-            WarmVisualEffectView(material: material, blendingMode: .behindWindow)
+            Color(red: 0.08, green: 0.075, blue: 0.065)
             OnePaneTheme.shellGradient
             RadialGradient(
                 colors: [
@@ -92,6 +93,7 @@ struct WarmGlassBackdrop: View, Equatable {
                 endRadius: 340
             )
         }
+        .drawingGroup()
         .allowsHitTesting(false)
     }
 }
@@ -982,6 +984,124 @@ enum OnePaneProcessMetrics {
     }
 }
 
+// MARK: - Cached Main-Actor Formatters & Lightweight List Controls
+
+@MainActor
+enum OnePaneFormatters {
+    private static let fileByteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+
+    private static let shortDateTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let timeOnlyFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
+    private static let monthDayTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M月d日 HH:mm"
+        return formatter
+    }()
+
+    static func fileSize(_ bytes: Int64) -> String {
+        fileByteFormatter.string(fromByteCount: bytes)
+    }
+
+    static func shortDateTime(_ date: Date) -> String {
+        shortDateTimeFormatter.string(from: date)
+    }
+
+    /// Formats a static timestamp label suitable for scrolling lists without
+    /// spawning per-row live `TimelineView` timers.
+    static func conciseTimestamp(
+        _ date: Date,
+        relativeTo now: Date = Date(),
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> String {
+        let elapsed = now.timeIntervalSince(date)
+        if elapsed >= 0 {
+            if elapsed < 60 {
+                return "刚刚"
+            }
+            if elapsed < 3_600 {
+                return "\(Int(elapsed / 60)) 分钟前"
+            }
+            if calendar.isDate(date, inSameDayAs: now) {
+                return "\(Int(elapsed / 3_600)) 小时前"
+            }
+            if calendar.isDateInYesterday(date) {
+                return "昨天 \(timeOnlyFormatter.string(from: date))"
+            }
+        }
+        return monthDayTimeFormatter.string(from: date)
+    }
+}
+
+/// Lightweight list-row icon button with press feedback and zero per-row
+/// `.onHover` AppKit tracking areas, preventing `updateTrackingAreas` storms
+/// while scrolling large lists.
+struct WarmRowIconButton: View {
+    let systemImage: String
+    var tint: Color = OnePaneTheme.ink2
+    var isDestructive: Bool = false
+    var isDisabled: Bool = false
+    var size: CGFloat = 28
+    var circular: Bool = false
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isDestructive ? OnePaneTheme.danger.opacity(0.9) : tint)
+                .frame(width: size, height: size)
+        }
+        .buttonStyle(WarmRowIconButtonStyle(circular: circular, isDestructive: isDestructive))
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.38 : 1.0)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+private struct WarmRowIconButtonStyle: ButtonStyle {
+    let circular: Bool
+    let isDestructive: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill: Color = if isDestructive {
+            configuration.isPressed ? OnePaneTheme.danger.opacity(0.24) : Color.white.opacity(0.045)
+        } else {
+            configuration.isPressed ? Color.white.opacity(0.14) : Color.white.opacity(0.045)
+        }
+        Group {
+            if circular {
+                configuration.label
+                    .background(Circle().fill(fill))
+                    .contentShape(Circle())
+            } else {
+                configuration.label
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(fill)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+        }
+    }
+}
+
 // MARK: - Asynchronous Downsampled Thumbnail Cache (Fixes sync main-thread image decode)
 
 @MainActor
@@ -989,7 +1109,7 @@ final class SharedThumbnailCache {
     static let shared = SharedThumbnailCache()
     private let cache: NSCache<NSURL, NSImage> = {
         let cache = NSCache<NSURL, NSImage>()
-        cache.countLimit = 80
+        cache.countLimit = 160
         return cache
     }()
 
@@ -1005,12 +1125,13 @@ final class SharedThumbnailCache {
 struct AsyncDownsampledThumbnail: View {
     let url: URL
     var maxPixelSize: Int = 128
-    @State private var image: NSImage?
+    @State private var loadedImage: NSImage?
 
     var body: some View {
+        let resolvedImage = loadedImage ?? SharedThumbnailCache.shared.cached(for: url)
         Group {
-            if let image {
-                Image(nsImage: image)
+            if let resolvedImage {
+                Image(nsImage: resolvedImage)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -1021,12 +1142,20 @@ struct AsyncDownsampledThumbnail: View {
         }
         .task(id: url) {
             if let cached = SharedThumbnailCache.shared.cached(for: url) {
-                image = cached
+                if loadedImage !== cached {
+                    loadedImage = cached
+                }
                 return
             }
             let targetURL = url
             let limit = maxPixelSize
             let loaded: CGImage? = await Task.detached(priority: .utility) {
+                let isAccessing = targetURL.startAccessingSecurityScopedResource()
+                defer {
+                    if isAccessing {
+                        targetURL.stopAccessingSecurityScopedResource()
+                    }
+                }
                 guard let source = CGImageSourceCreateWithURL(targetURL as CFURL, nil) else {
                     return nil
                 }
@@ -1044,7 +1173,7 @@ struct AsyncDownsampledThumbnail: View {
                 size: NSSize(width: loaded.width, height: loaded.height)
             )
             SharedThumbnailCache.shared.store(nsImage, for: targetURL)
-            image = nsImage
+            loadedImage = nsImage
         }
     }
 }

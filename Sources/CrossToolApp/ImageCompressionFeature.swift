@@ -1539,7 +1539,6 @@ struct ImageCompressionPage: View {
 private struct ImageCompressionItemRow: View {
     let item: ImageCompressionItem
     @ObservedObject var model: ImageCompressionFeatureModel
-    @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1566,7 +1565,7 @@ private struct ImageCompressionItemRow: View {
                 WarmActionButton(title: "打开", systemImage: "eye", role: .ghost, compact: true) {
                     model.open(result)
                 }
-                WarmIconButton(systemImage: "folder", help: "在 Finder 中显示") {
+                WarmRowIconButton(systemImage: "folder", help: "在 Finder 中显示") {
                     model.reveal(result)
                 }
             }
@@ -1575,7 +1574,7 @@ private struct ImageCompressionItemRow: View {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                WarmIconButton(
+                WarmRowIconButton(
                     systemImage: "xmark",
                     isDisabled: model.isCompressing,
                     help: "从列表移除"
@@ -1586,8 +1585,6 @@ private struct ImageCompressionItemRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(isHovering ? Color.white.opacity(0.03) : Color.clear)
-        .onHover { isHovering = $0 }
     }
 
     @ViewBuilder
@@ -1626,13 +1623,14 @@ private struct ImageCompressionItemRow: View {
 @MainActor
 private struct ImageCompressionThumbnail: View {
     let sourceURL: URL
-    @State private var image: CGImage?
+    @State private var loadedImage: NSImage?
     @State private var didFail = false
 
     var body: some View {
+        let resolvedImage = loadedImage ?? SharedThumbnailCache.shared.cached(for: sourceURL)
         Group {
-            if let image {
-                Image(decorative: image, scale: 1)
+            if let resolvedImage {
+                Image(nsImage: resolvedImage)
                     .resizable()
                     .scaledToFill()
             } else if didFail {
@@ -1652,14 +1650,31 @@ private struct ImageCompressionThumbnail: View {
                 .stroke(Color.crossToolBorder, lineWidth: 1)
         }
         .task(id: sourceURL) {
-            image = nil
+            if let cached = SharedThumbnailCache.shared.cached(for: sourceURL) {
+                if loadedImage !== cached {
+                    loadedImage = cached
+                }
+                didFail = false
+                return
+            }
+            loadedImage = nil
             didFail = false
-            let loadedImage = await Task.detached(priority: .utility) {
-                ImageCompressionThumbnailLoader.load(from: sourceURL)
+            let targetURL = sourceURL
+            let loadedCGImage = await Task.detached(priority: .utility) {
+                ImageCompressionThumbnailLoader.load(from: targetURL)
             }.value
             guard !Task.isCancelled else { return }
-            image = loadedImage
-            didFail = loadedImage == nil
+            if let loadedCGImage {
+                let nsImage = NSImage(
+                    cgImage: loadedCGImage,
+                    size: NSSize(width: loadedCGImage.width, height: loadedCGImage.height)
+                )
+                SharedThumbnailCache.shared.store(nsImage, for: targetURL)
+                loadedImage = nsImage
+                didFail = false
+            } else {
+                didFail = true
+            }
         }
     }
 }
@@ -1686,7 +1701,8 @@ private enum ImageCompressionThumbnailLoader {
     }
 }
 
+@MainActor
 private func fileSize(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
+    OnePaneFormatters.fileSize(bytes)
+}
 }

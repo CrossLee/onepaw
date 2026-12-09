@@ -601,8 +601,6 @@ private struct TranslationHistoryRow: View {
     let copy: () -> Void
     let delete: () -> Void
 
-    @State private var isHovering = false
-
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Button(action: restore) {
@@ -611,7 +609,7 @@ private struct TranslationHistoryRow: View {
                         Text("\(sourceName) → \(targetName)")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(OnePaneTheme.gold)
-                        Text(item.createdAt.formatted(date: .abbreviated, time: .shortened))
+                        Text(OnePaneFormatters.shortDateTime(item.createdAt))
                             .font(.system(size: 11))
                             .foregroundStyle(OnePaneTheme.ink3)
                     }
@@ -631,14 +629,12 @@ private struct TranslationHistoryRow: View {
             .accessibilityLabel("恢复这条翻译")
 
             HStack(spacing: 6) {
-                WarmIconButton(systemImage: "doc.on.doc", help: "复制译文", action: copy)
-                WarmIconButton(systemImage: "trash", isDestructive: true, help: "删除翻译记录", action: delete)
+                WarmRowIconButton(systemImage: "doc.on.doc", help: "复制译文", action: copy)
+                WarmRowIconButton(systemImage: "trash", isDestructive: true, help: "删除翻译记录", action: delete)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(isHovering ? Color.white.opacity(0.03) : Color.clear)
-        .onHover { isHovering = $0 }
     }
 }
 

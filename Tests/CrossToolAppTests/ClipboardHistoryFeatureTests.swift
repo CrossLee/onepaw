@@ -501,6 +501,54 @@ struct ClipboardHistoryFeatureTests {
             #expect(fixture.model.items.map(\.content) == [.text("稍后发生的正常复制")])
         }
     }
+
+    @Test("Row presentations precompute bounded summaries and cache image thumbnails synchronously")
+    func rowPresentationsPrecomputeSummaryAndSyncThumbnailCache() async throws {
+        try await withFixture { fixture in
+            let longText = String(repeating: "A", count: 500)
+            fixture.writeText(longText)
+            await fixture.model.pollNow()
+
+            let textPresentation = try #require(fixture.model.rowPresentations.first)
+            #expect(!textPresentation.isImage)
+            #expect(textPresentation.previewText.count == 221)
+            #expect(textPresentation.previewText.hasSuffix("…"))
+            #expect(textPresentation.detailSummary == "500 个字符")
+            #expect(textPresentation.timestampLabel == "刚刚")
+
+            let pngData = try #require(
+                Data(
+                    base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlG4v8AAAAASUVORK5CYII="
+                )
+            )
+            await fixture.model.recordAutomaticallyCopiedScreenshotPNG(pngData)
+
+            let imageItem = try #require(fixture.model.items.first)
+            let imagePresentation = try #require(fixture.model.rowPresentations.first)
+            #expect(imagePresentation.isImage)
+            #expect(imagePresentation.id == imageItem.id)
+            #expect(fixture.model.cachedThumbnail(for: imageItem.id) == nil)
+
+            let decoded = await fixture.model.thumbnail(for: imageItem)
+            #expect(decoded != nil)
+            #expect(fixture.model.cachedThumbnail(for: imageItem.id) === decoded)
+        }
+    }
+
+    @Test("Concise timestamp formatting avoids live per-second timers across buckets")
+    func conciseTimestampFormatsRecentAndOlderDates() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 15, minute: 30))!
+
+        #expect(OnePaneFormatters.conciseTimestamp(now.addingTimeInterval(-20), relativeTo: now, calendar: calendar) == "刚刚")
+        #expect(OnePaneFormatters.conciseTimestamp(now.addingTimeInterval(-5 * 60), relativeTo: now, calendar: calendar) == "5 分钟前")
+        #expect(OnePaneFormatters.conciseTimestamp(now.addingTimeInterval(-3 * 3600), relativeTo: now, calendar: calendar) == "3 小时前")
+        let yesterday = now.addingTimeInterval(-24 * 3600)
+        #expect(OnePaneFormatters.conciseTimestamp(yesterday, relativeTo: now, calendar: calendar).hasPrefix("昨天 "))
+        let older = now.addingTimeInterval(-5 * 24 * 3600)
+        #expect(OnePaneFormatters.conciseTimestamp(older, relativeTo: now, calendar: calendar).contains("月"))
+    }
 }
 
 @MainActor

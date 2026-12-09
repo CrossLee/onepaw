@@ -125,7 +125,6 @@ struct MainWindowView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingSettingsSheet = false
     @State private var lastNonSettingsDestination: SidebarDestination = .home
-    @State private var memoryMB: Int = OnePaneProcessMetrics.physicalMemoryMB()
 
     private var activeTab: OnePaneMainTab {
         let dest = SidebarDestination.settingsDestinations.contains(model.selectedDestination ?? .home)
@@ -162,49 +161,53 @@ struct MainWindowView: View {
         )
         .preferredColorScheme(.dark)
         .overlay {
-            if showingSettingsSheet {
-                ZStack {
-                    Color.black.opacity(0.56)
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            closeSettingsSheet()
-                        }
+            ZStack {
+                if showingSettingsSheet {
+                    ZStack {
+                        Color.black.opacity(0.56)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                closeSettingsSheet()
+                            }
 
-                    UnifiedSettingsSheet(onDismiss: closeSettingsSheet)
-                        .environmentObject(model)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(Color(red: 0.118, green: 0.106, blue: 0.082))
-                                .shadow(color: .black.opacity(0.45), radius: 28, y: 12)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
-                        .padding(24)
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.985)))
-                .onExitCommand {
-                    closeSettingsSheet()
+                        UnifiedSettingsSheet(onDismiss: closeSettingsSheet)
+                            .environmentObject(model)
+                            .background(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(Color(red: 0.118, green: 0.106, blue: 0.082))
+                                    .shadow(color: .black.opacity(0.45), radius: 28, y: 12)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
+                            .padding(24)
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                    .onExitCommand {
+                        closeSettingsSheet()
+                    }
                 }
             }
+            .animation(.easeOut(duration: 0.16), value: showingSettingsSheet)
         }
-        .animation(.easeOut(duration: 0.16), value: showingSettingsSheet)
         .overlay(alignment: .bottom) {
-            if let notice = model.notice {
-                NoticeToast(text: notice) {
-                    model.notice = nil
+            ZStack {
+                if let notice = model.notice {
+                    NoticeToast(text: notice) {
+                        model.notice = nil
+                    }
+                    .onHover { hovering in
+                        model.setNoticeToastHovered(hovering)
+                    }
+                    .padding(.bottom, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .onHover { hovering in
-                    model.setNoticeToastHovered(hovering)
-                }
-                .padding(.bottom, 18)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            .animation(.easeOut(duration: 0.18), value: model.notice)
         }
-        .animation(.easeOut(duration: 0.18), value: model.notice)
         .tint(OnePaneTheme.gold)
         .onAppear {
             syncSettingsDestinationIfNeeded(model.selectedDestination)
@@ -212,16 +215,6 @@ struct MainWindowView: View {
         .onChange(of: model.selectedDestination) { _, newValue in
             syncSettingsDestinationIfNeeded(newValue)
             NSCursor.arrow.set()
-        }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                guard !Task.isCancelled else { return }
-                let updated = OnePaneProcessMetrics.physicalMemoryMB()
-                if updated != memoryMB {
-                    memoryMB = updated
-                }
-            }
         }
     }
 
@@ -336,7 +329,7 @@ struct MainWindowView: View {
                 .buttonStyle(.plain)
                 .help(model.isServerRunning ? "点击停止局域网快传" : "点击开启局域网快传")
 
-                WarmPillBadge(text: "\(memoryMB) MB")
+                MemoryFootprintBadge()
 
                 Button {
                     showingSettingsSheet = true
@@ -364,6 +357,24 @@ struct MainWindowView: View {
         }
         .padding(.top, 2)
         .padding(.bottom, 10)
+    }
+}
+
+private struct MemoryFootprintBadge: View {
+    @State private var memoryMB: Int = OnePaneProcessMetrics.physicalMemoryMB()
+
+    var body: some View {
+        WarmPillBadge(text: "\(memoryMB) MB")
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard !Task.isCancelled else { return }
+                    let updated = OnePaneProcessMetrics.physicalMemoryMB()
+                    if updated != memoryMB {
+                        memoryMB = updated
+                    }
+                }
+            }
     }
 }
 
@@ -1369,15 +1380,17 @@ private struct UnifiedLANTransferView: View {
                             text: selectedDayKey == nil ? "暂无内容" : "当天没有共享记录"
                         )
                     } else {
+                        let publicItemIDs = Set(model.publicItems.map(\.id))
+                        let lastDisplayedID = displayedItems.last?.id
                         LazyVStack(spacing: 0) {
                             ForEach(displayedItems) { item in
-                                let isPublic = model.publicItems.contains(where: { $0.id == item.id })
+                                let isPublic = publicItemIDs.contains(item.id)
                                 SharedItemRow(
                                     item: item,
                                     showsRemove: isPublic,
                                     showsPublish: !isPublic && item.direction == .incoming
                                 )
-                                if item.id != displayedItems.last?.id {
+                                if item.id != lastDisplayedID {
                                     Rectangle().fill(OnePaneTheme.hairline).frame(height: 1)
                                 }
                             }
@@ -1413,20 +1426,23 @@ private struct UnifiedLANTransferView: View {
 }
 
 /// GitHub-style square activity heatmap for LAN Transfer history.
+/// Caches the 26x7 calendar matrix and isolates hover badge updates so moving
+/// the cursor across cells never recomputes dates or diffs the 182-cell grid.
 private struct WarmActivityHeatmapCard: View {
     let items: [SharedItem]
     @Binding var selectedDayKey: String?
 
     @State private var hoveredDay: TransferCalendarDay?
+    @State private var cachedWeeks: [TransferCalendarWeek] = []
+    @State private var cachedActiveDays: Int = 0
+    @State private var cachedDayLookup: [String: TransferCalendarDay] = [:]
 
     private let weekCount = 26
     private let cellSize: CGFloat = 12
     private let cellSpacing: CGFloat = 3.5
 
     var body: some View {
-        let weeks = TransferCalendarHeatmap.buildWeeks(items: items, weeks: weekCount)
-        let activeDays = TransferCalendarHeatmap.activeDayCount(in: items)
-        let selectedDay = weeks.flatMap(\.days).first(where: { $0.id == selectedDayKey })
+        let selectedDay = selectedDayKey.flatMap { cachedDayLookup[$0] }
 
         WarmBentoTile(padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)) {
             VStack(alignment: .leading, spacing: 10) {
@@ -1447,7 +1463,7 @@ private struct WarmActivityHeatmapCard: View {
                             background: OnePaneTheme.goldSoft
                         )
                     } else {
-                        WarmPillBadge(text: "\(activeDays) 天有记录 · 共 \(items.count) 项")
+                        WarmPillBadge(text: "\(cachedActiveDays) 天有记录 · 共 \(items.count) 项")
                     }
 
                     Spacer()
@@ -1464,7 +1480,7 @@ private struct WarmActivityHeatmapCard: View {
                             .foregroundStyle(OnePaneTheme.ink3)
                         ForEach(0...4, id: \.self) { level in
                             RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(cellColor(for: level))
+                                .fill(WarmActivityHeatmapGrid.cellColor(for: level))
                                 .frame(width: 9, height: 9)
                         }
                         Text("多")
@@ -1473,48 +1489,104 @@ private struct WarmActivityHeatmapCard: View {
                     }
                 }
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        // Month labels aligned to week columns
-                        HStack(spacing: cellSpacing) {
-                            Color.clear.frame(width: 18, height: 12)
-                            ForEach(weeks) { week in
-                                Text(week.monthLabel ?? "")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(OnePaneTheme.ink3)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .frame(width: cellSize, alignment: .leading)
-                            }
+                WarmActivityHeatmapGrid(
+                    weeks: cachedWeeks,
+                    selectedDayKey: selectedDayKey,
+                    cellSize: cellSize,
+                    cellSpacing: cellSpacing,
+                    onSelectDay: { dayID in
+                        if selectedDayKey == dayID {
+                            selectedDayKey = nil
+                        } else {
+                            selectedDayKey = dayID
                         }
-
-                        // Weekday axis + 26x7 square matrix
-                        HStack(alignment: .top, spacing: cellSpacing) {
-                            VStack(spacing: cellSpacing) {
-                                weekdayAxisLabel("一")
-                                weekdayAxisLabel("")
-                                weekdayAxisLabel("三")
-                                weekdayAxisLabel("")
-                                weekdayAxisLabel("五")
-                                weekdayAxisLabel("")
-                                weekdayAxisLabel("日")
-                            }
-                            .frame(width: 18)
-
-                            ForEach(weeks) { week in
-                                VStack(spacing: cellSpacing) {
-                                    ForEach(week.days) { day in
-                                        heatmapCell(day)
-                                    }
-                                }
-                            }
+                    },
+                    onHoverDay: { day in
+                        if hoveredDay?.id != day?.id {
+                            hoveredDay = day
                         }
                     }
-                    .padding(.vertical, 2)
-                }
+                )
+                .equatable()
             }
         }
         .background(ArrowCursorRectView())
+        .onAppear {
+            rebuildCalendarCache()
+        }
+        .onChange(of: items) { _, _ in
+            rebuildCalendarCache()
+        }
+    }
+
+    private func rebuildCalendarCache() {
+        let weeks = TransferCalendarHeatmap.buildWeeks(items: items, weeks: weekCount)
+        var lookup: [String: TransferCalendarDay] = [:]
+        lookup.reserveCapacity(weeks.count * 7)
+        for week in weeks {
+            for day in week.days {
+                lookup[day.id] = day
+            }
+        }
+        cachedWeeks = weeks
+        cachedActiveDays = TransferCalendarHeatmap.activeDayCount(in: items)
+        cachedDayLookup = lookup
+    }
+}
+
+private struct WarmActivityHeatmapGrid: View, Equatable {
+    let weeks: [TransferCalendarWeek]
+    let selectedDayKey: String?
+    let cellSize: CGFloat
+    let cellSpacing: CGFloat
+    let onSelectDay: (String) -> Void
+    let onHoverDay: (TransferCalendarDay?) -> Void
+
+    static func == (lhs: WarmActivityHeatmapGrid, rhs: WarmActivityHeatmapGrid) -> Bool {
+        lhs.weeks == rhs.weeks
+            && lhs.selectedDayKey == rhs.selectedDayKey
+            && lhs.cellSize == rhs.cellSize
+            && lhs.cellSpacing == rhs.cellSpacing
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: cellSpacing) {
+                    Color.clear.frame(width: 18, height: 12)
+                    ForEach(weeks) { week in
+                        Text(week.monthLabel ?? "")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(OnePaneTheme.ink3)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(width: cellSize, alignment: .leading)
+                    }
+                }
+
+                HStack(alignment: .top, spacing: cellSpacing) {
+                    VStack(spacing: cellSpacing) {
+                        weekdayAxisLabel("一")
+                        weekdayAxisLabel("")
+                        weekdayAxisLabel("三")
+                        weekdayAxisLabel("")
+                        weekdayAxisLabel("五")
+                        weekdayAxisLabel("")
+                        weekdayAxisLabel("日")
+                    }
+                    .frame(width: 18)
+
+                    ForEach(weeks) { week in
+                        VStack(spacing: cellSpacing) {
+                            ForEach(week.days) { day in
+                                heatmapCell(day)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
     }
 
     private func weekdayAxisLabel(_ text: String) -> some View {
@@ -1532,14 +1604,10 @@ private struct WarmActivityHeatmapCard: View {
                 .frame(width: cellSize, height: cellSize)
         } else {
             Button {
-                if selectedDayKey == day.id {
-                    selectedDayKey = nil
-                } else {
-                    selectedDayKey = day.id
-                }
+                onSelectDay(day.id)
             } label: {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(cellColor(for: day.level))
+                    .fill(Self.cellColor(for: day.level))
                     .frame(width: cellSize, height: cellSize)
                     .overlay {
                         if isSelected {
@@ -1556,16 +1624,16 @@ private struct WarmActivityHeatmapCard: View {
             .onHover { hovering in
                 if hovering {
                     NSCursor.arrow.set()
-                    hoveredDay = day
-                } else if hoveredDay?.id == day.id {
-                    hoveredDay = nil
+                    onHoverDay(day)
+                } else {
+                    onHoverDay(nil)
                 }
             }
             .help("\(TransferCalendarHeatmap.displayDate(for: day.date))：\(day.count) 项")
         }
     }
 
-    private func cellColor(for level: Int) -> Color {
+    static func cellColor(for level: Int) -> Color {
         switch level {
         case 0:
             return Color(red: 1.0, green: 0.97, blue: 0.91).opacity(0.065)
