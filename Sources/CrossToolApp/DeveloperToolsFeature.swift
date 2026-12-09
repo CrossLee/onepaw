@@ -497,6 +497,16 @@ struct DeveloperToolsPage: View {
     private var feedbackIfPresent: some View {
         if let feedback = model.feedback {
             feedbackBanner(feedback)
+                .task(id: feedback) {
+                    guard feedback.kind == .success else { return }
+                    do {
+                        try await Task.sleep(for: .seconds(2.8))
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled, model.feedback == feedback else { return }
+                    model.dismissFeedback()
+                }
         }
     }
 

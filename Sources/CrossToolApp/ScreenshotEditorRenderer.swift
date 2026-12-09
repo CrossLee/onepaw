@@ -68,9 +68,8 @@ final class ScreenshotEditorRenderer {
         .cacheIntermediates: false,
         .useSoftwareRenderer: false
     ])
-    // Keep only one full-resolution mosaic. A 6K image can consume tens of
-    // megabytes, so caching every slider step would quickly exhaust memory.
-    private var cachedMosaic: (pixelSize: Int, image: CGImage)?
+    // Keep only one full-resolution mosaic/blur cache to bound memory on 6K images.
+    private var cachedMosaic: (pixelSize: Int, style: ScreenshotMosaicStyle, width: Int, height: Int, image: CGImage)?
 
     convenience init(imageURL: URL) throws {
         try self.init(decodedImage: Self.decodeImageSynchronously(at: imageURL))
@@ -143,29 +142,74 @@ final class ScreenshotEditorRenderer {
     }
 
     func render(operations: [ScreenshotEditOperation]) throws -> CGImage {
-        guard let context = makeBitmapContext() else {
+        var currentImage = originalImage
+        var currentWidth = currentImage.width
+        var currentHeight = currentImage.height
+
+        guard var context = makeBitmapContext(width: currentWidth, height: currentHeight) else {
             throw ScreenshotEditorRenderError.bitmapCreationFailed
         }
 
-        let bounds = CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight)
+        var bounds = CGRect(x: 0, y: 0, width: currentWidth, height: currentHeight)
         context.interpolationQuality = .high
-        context.draw(originalImage, in: bounds)
+        context.draw(currentImage, in: bounds)
 
         for operation in operations {
+            if case .crop(let crop) = operation {
+                guard let preCropImage = context.makeImage() else {
+                    throw ScreenshotEditorRenderError.bitmapCreationFailed
+                }
+                let x = max(0, min(currentWidth - 1, Int(crop.minX.rounded(.down))))
+                let y = max(0, min(currentHeight - 1, Int(crop.minY.rounded(.down))))
+                let maxX = max(x + 1, min(currentWidth, Int(crop.maxX.rounded(.up))))
+                let maxY = max(y + 1, min(currentHeight, Int(crop.maxY.rounded(.up))))
+                let cropRect = CGRect(x: x, y: y, width: maxX - x, height: maxY - y)
+                guard let cropped = preCropImage.cropping(to: cropRect) else {
+                    continue
+                }
+                currentImage = cropped
+                currentWidth = cropped.width
+                currentHeight = cropped.height
+                bounds = CGRect(x: 0, y: 0, width: currentWidth, height: currentHeight)
+                guard let nextContext = makeBitmapContext(width: currentWidth, height: currentHeight) else {
+                    throw ScreenshotEditorRenderError.bitmapCreationFailed
+                }
+                nextContext.interpolationQuality = .high
+                nextContext.draw(currentImage, in: bounds)
+                context = nextContext
+                continue
+            }
+
             context.saveGState()
             switch operation {
             case .freehand(let stroke):
-                drawFreehand(stroke, in: context)
+                drawFreehand(stroke, in: context, imageHeight: currentHeight)
+            case .highlighter(let stroke):
+                drawHighlighter(stroke, in: context, imageHeight: currentHeight)
             case .mosaic(let stroke):
-                try drawMosaic(stroke, in: context, bounds: bounds)
+                let source = (currentWidth == originalImage.width && currentHeight == originalImage.height)
+                    ? originalImage
+                    : currentImage
+                try drawMosaic(stroke, in: context, bounds: bounds, imageHeight: currentHeight, sourceImage: source)
+            case .mosaicRect(let annotation):
+                let source = (currentWidth == originalImage.width && currentHeight == originalImage.height)
+                    ? originalImage
+                    : currentImage
+                try drawMosaicRect(annotation, in: context, bounds: bounds, imageHeight: currentHeight, sourceImage: source)
             case .rectangle(let annotation):
-                drawRectangle(annotation, in: context)
+                drawRectangle(annotation, in: context, imageHeight: currentHeight)
+            case .ellipse(let annotation):
+                drawEllipse(annotation, in: context, imageHeight: currentHeight)
+            case .line(let annotation):
+                drawLine(annotation, in: context, imageHeight: currentHeight)
             case .arrow(let annotation):
-                drawArrow(annotation, in: context)
+                drawArrow(annotation, in: context, imageHeight: currentHeight)
             case .text(let annotation):
-                drawText(annotation, in: context)
+                drawText(annotation, in: context, imageHeight: currentHeight)
             case .sequence(let annotation):
-                drawSequence(annotation, in: context)
+                drawSequence(annotation, in: context, imageHeight: currentHeight)
+            case .crop:
+                break
             }
             context.restoreGState()
         }
@@ -176,23 +220,43 @@ final class ScreenshotEditorRenderer {
         return image
     }
 
-    func mosaicImage(pixelSize: Double) throws -> CGImage {
+    func mosaicImage(
+        pixelSize: Double,
+        style: ScreenshotMosaicStyle = .pixelate,
+        sourceImage: CGImage? = nil
+    ) throws -> CGImage {
+        let baseImage = sourceImage ?? originalImage
         let normalizedSize = max(4, min(80, Int(pixelSize.rounded())))
-        if let cachedMosaic, cachedMosaic.pixelSize == normalizedSize {
+        if let cachedMosaic,
+           cachedMosaic.pixelSize == normalizedSize,
+           cachedMosaic.style == style,
+           cachedMosaic.width == baseImage.width,
+           cachedMosaic.height == baseImage.height {
             return cachedMosaic.image
         }
 
-        let input = CIImage(cgImage: originalImage)
-        let filter = CIFilter.pixellate()
-        filter.inputImage = input
-        filter.scale = Float(normalizedSize)
-        filter.center = CGPoint(x: input.extent.midX, y: input.extent.midY)
+        let input = CIImage(cgImage: baseImage)
+        let filteredOutput: CIImage?
+        switch style {
+        case .pixelate:
+            let filter = CIFilter.pixellate()
+            filter.inputImage = input
+            filter.scale = Float(normalizedSize)
+            filter.center = CGPoint(x: input.extent.midX, y: input.extent.midY)
+            filteredOutput = filter.outputImage?.cropped(to: input.extent)
+        case .blur:
+            let clamped = input.clampedToExtent()
+            let filter = CIFilter.gaussianBlur()
+            filter.inputImage = clamped
+            filter.radius = Float(max(4, Double(normalizedSize) * 0.75))
+            filteredOutput = filter.outputImage?.cropped(to: input.extent)
+        }
 
-        guard let output = filter.outputImage?.cropped(to: input.extent),
+        guard let output = filteredOutput,
               let image = ciContext.createCGImage(output, from: input.extent) else {
             throw ScreenshotEditorRenderError.bitmapCreationFailed
         }
-        cachedMosaic = (normalizedSize, image)
+        cachedMosaic = (normalizedSize, style, baseImage.width, baseImage.height, image)
         return image
     }
 
@@ -204,14 +268,14 @@ final class ScreenshotEditorRenderer {
         return data
     }
 
-    private func makeBitmapContext() -> CGContext? {
+    private func makeBitmapContext(width: Int, height: Int) -> CGContext? {
         let colorSpace = originalImage.colorSpace
             ?? CGColorSpace(name: CGColorSpace.sRGB)
             ?? CGColorSpaceCreateDeviceRGB()
         return CGContext(
             data: nil,
-            width: pixelWidth,
-            height: pixelHeight,
+            width: width,
+            height: height,
             bitsPerComponent: 8,
             bytesPerRow: 0,
             space: colorSpace,
@@ -219,7 +283,11 @@ final class ScreenshotEditorRenderer {
         )
     }
 
-    private func drawFreehand(_ stroke: ScreenshotFreehandStroke, in context: CGContext) {
+    private func drawFreehand(
+        _ stroke: ScreenshotFreehandStroke,
+        in context: CGContext,
+        imageHeight: Int
+    ) {
         guard let first = stroke.points.first else { return }
         context.setStrokeColor(stroke.color.cgColor)
         context.setFillColor(stroke.color.cgColor)
@@ -228,7 +296,7 @@ final class ScreenshotEditorRenderer {
         context.setLineJoin(.round)
 
         if stroke.points.count == 1 {
-            let point = canvasPoint(first)
+            let point = canvasPoint(first, imageHeight: imageHeight)
             let radius = CGFloat(max(1, stroke.lineWidth)) / 2
             context.fillEllipse(in: CGRect(
                 x: point.x - radius,
@@ -240,9 +308,47 @@ final class ScreenshotEditorRenderer {
         }
 
         context.beginPath()
-        context.move(to: canvasPoint(first))
+        context.move(to: canvasPoint(first, imageHeight: imageHeight))
         for point in stroke.points.dropFirst() {
-            context.addLine(to: canvasPoint(point))
+            context.addLine(to: canvasPoint(point, imageHeight: imageHeight))
+        }
+        context.strokePath()
+    }
+
+    private func drawHighlighter(
+        _ stroke: ScreenshotHighlighterStroke,
+        in context: CGContext,
+        imageHeight: Int
+    ) {
+        guard let first = stroke.points.first else { return }
+        let color = ScreenshotRGBAColor(
+            red: stroke.color.red,
+            green: stroke.color.green,
+            blue: stroke.color.blue,
+            alpha: stroke.opacity
+        )
+        context.setStrokeColor(color.cgColor)
+        context.setFillColor(color.cgColor)
+        context.setLineWidth(CGFloat(max(4, stroke.lineWidth)))
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+
+        if stroke.points.count == 1 {
+            let point = canvasPoint(first, imageHeight: imageHeight)
+            let radius = CGFloat(max(4, stroke.lineWidth)) / 2
+            context.fillEllipse(in: CGRect(
+                x: point.x - radius,
+                y: point.y - radius,
+                width: radius * 2,
+                height: radius * 2
+            ))
+            return
+        }
+
+        context.beginPath()
+        context.move(to: canvasPoint(first, imageHeight: imageHeight))
+        for point in stroke.points.dropFirst() {
+            context.addLine(to: canvasPoint(point, imageHeight: imageHeight))
         }
         context.strokePath()
     }
@@ -250,13 +356,15 @@ final class ScreenshotEditorRenderer {
     private func drawMosaic(
         _ stroke: ScreenshotMosaicStroke,
         in context: CGContext,
-        bounds: CGRect
+        bounds: CGRect,
+        imageHeight: Int,
+        sourceImage: CGImage
     ) throws {
         guard let first = stroke.points.first else { return }
         let diameter = CGFloat(max(2, stroke.brushDiameter))
 
         if stroke.points.count == 1 {
-            let point = canvasPoint(first)
+            let point = canvasPoint(first, imageHeight: imageHeight)
             context.addEllipse(in: CGRect(
                 x: point.x - diameter / 2,
                 y: point.y - diameter / 2,
@@ -266,9 +374,9 @@ final class ScreenshotEditorRenderer {
             context.clip()
         } else {
             context.beginPath()
-            context.move(to: canvasPoint(first))
+            context.move(to: canvasPoint(first, imageHeight: imageHeight))
             for point in stroke.points.dropFirst() {
-                context.addLine(to: canvasPoint(point))
+                context.addLine(to: canvasPoint(point, imageHeight: imageHeight))
             }
             context.setLineWidth(diameter)
             context.setLineCap(.round)
@@ -277,21 +385,87 @@ final class ScreenshotEditorRenderer {
             context.clip()
         }
 
-        context.interpolationQuality = .none
-        context.draw(try mosaicImage(pixelSize: stroke.pixelSize), in: bounds)
+        context.interpolationQuality = stroke.style == .pixelate ? .none : .high
+        context.draw(
+            try mosaicImage(pixelSize: stroke.pixelSize, style: stroke.style, sourceImage: sourceImage),
+            in: bounds
+        )
     }
 
-    private func drawRectangle(_ annotation: ScreenshotRectangleAnnotation, in context: CGContext) {
+    private func drawMosaicRect(
+        _ annotation: ScreenshotMosaicRectAnnotation,
+        in context: CGContext,
+        bounds: CGRect,
+        imageHeight: Int,
+        sourceImage: CGImage
+    ) throws {
+        let targetRect = rect(from: annotation.start, to: annotation.end, imageHeight: imageHeight)
+        guard targetRect.width >= 1, targetRect.height >= 1 else { return }
+        context.clip(to: targetRect)
+        context.interpolationQuality = annotation.style == .pixelate ? .none : .high
+        context.draw(
+            try mosaicImage(pixelSize: annotation.pixelSize, style: annotation.style, sourceImage: sourceImage),
+            in: bounds
+        )
+    }
+
+    private func drawRectangle(
+        _ annotation: ScreenshotRectangleAnnotation,
+        in context: CGContext,
+        imageHeight: Int
+    ) {
+        let targetRect = rect(from: annotation.start, to: annotation.end, imageHeight: imageHeight)
+        if annotation.isFilled {
+            context.setFillColor(annotation.color.cgColor)
+            context.fill(targetRect)
+        } else {
+            context.setStrokeColor(annotation.color.cgColor)
+            context.setLineWidth(CGFloat(max(1, annotation.lineWidth)))
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.stroke(targetRect)
+        }
+    }
+
+    private func drawEllipse(
+        _ annotation: ScreenshotEllipseAnnotation,
+        in context: CGContext,
+        imageHeight: Int
+    ) {
+        let targetRect = rect(from: annotation.start, to: annotation.end, imageHeight: imageHeight)
+        if annotation.isFilled {
+            context.setFillColor(annotation.color.cgColor)
+            context.fillEllipse(in: targetRect)
+        } else {
+            context.setStrokeColor(annotation.color.cgColor)
+            context.setLineWidth(CGFloat(max(1, annotation.lineWidth)))
+            context.strokeEllipse(in: targetRect)
+        }
+    }
+
+    private func drawLine(
+        _ annotation: ScreenshotLineAnnotation,
+        in context: CGContext,
+        imageHeight: Int
+    ) {
+        let start = canvasPoint(annotation.start, imageHeight: imageHeight)
+        let end = canvasPoint(annotation.end, imageHeight: imageHeight)
         context.setStrokeColor(annotation.color.cgColor)
         context.setLineWidth(CGFloat(max(1, annotation.lineWidth)))
         context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.stroke(rect(from: annotation.start, to: annotation.end))
+        context.beginPath()
+        context.move(to: start)
+        context.addLine(to: end)
+        context.strokePath()
     }
 
-    private func drawArrow(_ annotation: ScreenshotArrowAnnotation, in context: CGContext) {
-        let start = canvasPoint(annotation.start)
-        let end = canvasPoint(annotation.end)
+    private func drawArrow(
+        _ annotation: ScreenshotArrowAnnotation,
+        in context: CGContext,
+        imageHeight: Int
+    ) {
+        let start = canvasPoint(annotation.start, imageHeight: imageHeight)
+        let end = canvasPoint(annotation.end, imageHeight: imageHeight)
         let lineWidth = CGFloat(max(1, annotation.lineWidth))
         let dx = end.x - start.x
         let dy = end.y - start.y
@@ -323,30 +497,66 @@ final class ScreenshotEditorRenderer {
         context.strokePath()
     }
 
-    private func drawText(_ annotation: ScreenshotTextAnnotation, in context: CGContext) {
+    private func drawText(
+        _ annotation: ScreenshotTextAnnotation,
+        in context: CGContext,
+        imageHeight: Int
+    ) {
         let text = annotation.text.trimmingCharacters(in: .newlines)
         guard !text.isEmpty else { return }
+        let textColor = annotation.hasBackground
+            ? annotation.color.contrastingTextColor
+            : annotation.color
         let metrics = textLine(
             text,
             fontSize: annotation.fontSize,
-            color: annotation.color,
+            color: textColor,
             weight: .medium
         )
-        let topY = Double(pixelHeight) - annotation.origin.y
-        context.textMatrix = .identity
-        context.textPosition = CGPoint(
-            x: annotation.origin.x,
-            y: topY - metrics.ascent
-        )
-        CTLineDraw(metrics.line, context)
+        let topY = Double(imageHeight) - annotation.origin.y
+        if annotation.hasBackground {
+            let padX = max(8, annotation.fontSize * 0.32)
+            let padY = max(5, annotation.fontSize * 0.18)
+            let pillHeight = metrics.ascent + metrics.descent + padY * 2
+            let pillRect = CGRect(
+                x: annotation.origin.x,
+                y: topY - pillHeight,
+                width: metrics.width + padX * 2,
+                height: pillHeight
+            )
+            let radius = min(pillHeight / 2, max(6, annotation.fontSize * 0.24))
+            let path = CGPath(
+                roundedRect: pillRect,
+                cornerWidth: radius,
+                cornerHeight: radius,
+                transform: nil
+            )
+            context.setFillColor(annotation.color.cgColor)
+            context.addPath(path)
+            context.fillPath()
+            context.textMatrix = .identity
+            context.textPosition = CGPoint(
+                x: pillRect.minX + padX,
+                y: pillRect.minY + padY + metrics.descent
+            )
+            CTLineDraw(metrics.line, context)
+        } else {
+            context.textMatrix = .identity
+            context.textPosition = CGPoint(
+                x: annotation.origin.x,
+                y: topY - metrics.ascent
+            )
+            CTLineDraw(metrics.line, context)
+        }
     }
 
     private func drawSequence(
         _ annotation: ScreenshotSequenceAnnotation,
-        in context: CGContext
+        in context: CGContext,
+        imageHeight: Int
     ) {
         let diameter = max(1, annotation.badgeDiameter)
-        let topY = Double(pixelHeight) - annotation.origin.y
+        let topY = Double(imageHeight) - annotation.origin.y
         let badgeRect = CGRect(
             x: annotation.origin.x,
             y: topY - diameter,
@@ -418,13 +628,17 @@ final class ScreenshotEditorRenderer {
         return (line, width, ascent, descent)
     }
 
-    private func canvasPoint(_ point: ScreenshotEditPoint) -> CGPoint {
-        CGPoint(x: point.x, y: Double(pixelHeight) - point.y)
+    private func canvasPoint(_ point: ScreenshotEditPoint, imageHeight: Int) -> CGPoint {
+        CGPoint(x: point.x, y: Double(imageHeight) - point.y)
     }
 
-    private func rect(from start: ScreenshotEditPoint, to end: ScreenshotEditPoint) -> CGRect {
-        let first = canvasPoint(start)
-        let second = canvasPoint(end)
+    private func rect(
+        from start: ScreenshotEditPoint,
+        to end: ScreenshotEditPoint,
+        imageHeight: Int
+    ) -> CGRect {
+        let first = canvasPoint(start, imageHeight: imageHeight)
+        let second = canvasPoint(end, imageHeight: imageHeight)
         return CGRect(
             x: min(first.x, second.x),
             y: min(first.y, second.y),

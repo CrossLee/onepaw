@@ -190,6 +190,32 @@
     }
   }
 
+  function safeExternalWebURL(value) {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (!trimmed || /\s/.test(trimmed)) return null;
+    const lowered = trimmed.toLowerCase();
+    let candidate = null;
+    if (lowered.startsWith("http://") || lowered.startsWith("https://")) {
+      candidate = trimmed;
+    } else if (lowered.startsWith("www.")) {
+      candidate = `https://${trimmed}`;
+    } else {
+      return null;
+    }
+    try {
+      const url = new URL(candidate);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+      if (!url.hostname) return null;
+      if (lowered.startsWith("www.") && (!url.hostname.includes(".") || url.hostname.endsWith("."))) {
+        return null;
+      }
+      return url.toString();
+    } catch (_error) {
+      return null;
+    }
+  }
+
   async function copyText(value) {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(value);
@@ -256,6 +282,14 @@
 
     const actions = createElement("div", "item-actions");
     if (kind === "text") {
+      const externalURL = safeExternalWebURL(detail || name);
+      if (externalURL) {
+        const openLink = createElement("a", "item-action", "打开链接");
+        openLink.href = externalURL;
+        openLink.target = "_blank";
+        openLink.rel = "noopener noreferrer";
+        actions.appendChild(openLink);
+      }
       const copyButton = createElement("button", "item-action secondary", "复制文字");
       copyButton.type = "button";
       copyButton.addEventListener("click", async () => {

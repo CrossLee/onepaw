@@ -47,6 +47,47 @@ public struct SharedItem: Identifiable, Codable, Equatable, Sendable {
         self.createdAt = createdAt
         self.remoteAddress = remoteAddress
     }
+
+    /// Returns a safe HTTP/HTTPS URL if this item is a shared text entry whose
+    /// entire content is a web link (e.g. `https://...`, `http://...`, or `www....`).
+    public var detectedWebURL: URL? {
+        guard kind == .text else { return nil }
+        return Self.detectedWebURL(in: detail ?? title)
+    }
+
+    public static func detectedWebURL(in rawText: String?) -> URL? {
+        guard let rawText else { return nil }
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              trimmed.rangeOfCharacter(from: .controlCharacters) == nil else {
+            return nil
+        }
+
+        let lowered = trimmed.lowercased()
+        let candidate: String
+        if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") {
+            candidate = trimmed
+        } else if lowered.hasPrefix("www.") {
+            candidate = "https://\(trimmed)"
+        } else {
+            return nil
+        }
+
+        guard let components = URLComponents(string: candidate),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host,
+              !host.isEmpty else {
+            return nil
+        }
+
+        if lowered.hasPrefix("www."), !host.contains(".") || host.hasSuffix(".") {
+            return nil
+        }
+
+        return components.url
+    }
 }
 public enum MIMEType {
     public static func forFile(at url: URL) -> String {

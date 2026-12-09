@@ -241,7 +241,42 @@ final class OnePawMainWindow: NSWindow {
 }
 
 @MainActor
-final class MainWindowPresenter: ObservableObject {
+enum MainWindowActivationPolicy {
+    static func desiredPolicy(
+        hasActiveMainWindow: Bool,
+        hasActiveScreenshotEditor: Bool = false
+    ) -> NSApplication.ActivationPolicy {
+        (hasActiveMainWindow || hasActiveScreenshotEditor) ? .regular : .accessory
+    }
+
+    static func sync(
+        excluding closingWindow: NSWindow? = nil,
+        windows: [NSWindow]? = nil
+    ) {
+        guard let app = NSApp else { return }
+        let candidateWindows = windows ?? app.windows
+        let hasActiveMainWindow = candidateWindows.contains { window in
+            window !== closingWindow
+                && window is OnePawMainWindow
+                && (window.isVisible || window.isMiniaturized)
+        }
+        let hasActiveScreenshotEditor = candidateWindows.contains { window in
+            window !== closingWindow
+                && window is ScreenshotEditorWindow
+                && (window.isVisible || window.isMiniaturized)
+        }
+        let target = desiredPolicy(
+            hasActiveMainWindow: hasActiveMainWindow,
+            hasActiveScreenshotEditor: hasActiveScreenshotEditor
+        )
+        if app.activationPolicy() != target {
+            _ = app.setActivationPolicy(target)
+        }
+    }
+}
+
+@MainActor
+final class MainWindowPresenter: NSObject, ObservableObject, NSWindowDelegate {
     private var windowController: NSWindowController?
 
     func present(model: AppModel) {
@@ -253,7 +288,10 @@ final class MainWindowPresenter: ObservableObject {
             windowController = controller
         }
 
-        NSApp.activate(ignoringOtherApps: true)
+        if let app = NSApp, app.activationPolicy() != .regular {
+            _ = app.setActivationPolicy(.regular)
+        }
+        NSApp?.activate(ignoringOtherApps: true)
         controller.window?.deminiaturize(nil)
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
@@ -261,6 +299,11 @@ final class MainWindowPresenter: ObservableObject {
 
     func dismiss() {
         windowController?.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        let closingWindow = notification.object as? NSWindow
+        MainWindowActivationPolicy.sync(excluding: closingWindow)
     }
 
     private func makeWindowController(model: AppModel) -> NSWindowController {
@@ -288,6 +331,8 @@ final class MainWindowPresenter: ObservableObject {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.tabbingMode = .disallowed
+        window.collectionBehavior = [.managed, .participatesInCycle]
+        window.delegate = self
         window.center()
         return NSWindowController(window: window)
     }

@@ -2,12 +2,28 @@ import Foundation
 
 /// A tool that creates an operation in the screenshot editor.
 public enum ScreenshotEditTool: String, CaseIterable, Equatable, Sendable {
-    case pen
-    case mosaic
     case rectangle
+    case ellipse
     case arrow
+    case line
+    case pen
+    case highlighter
+    case mosaic
     case text
     case sequence
+    case crop
+}
+
+/// Visual treatment used by the mosaic / redaction tool.
+public enum ScreenshotMosaicStyle: String, CaseIterable, Equatable, Sendable {
+    case pixelate
+    case blur
+}
+
+/// Interaction mode used by the mosaic / redaction tool.
+public enum ScreenshotMosaicMode: String, CaseIterable, Equatable, Sendable {
+    case box
+    case brush
 }
 
 /// An RGBA color whose components are normalized to the closed range `0...1`.
@@ -176,27 +192,147 @@ public struct ScreenshotFreehandStroke: Identifiable, Equatable, Sendable {
     }
 }
 
-/// A brush path describing where the renderer should pixelate the image.
+/// A brush path describing where the renderer should pixelate or blur the image.
 public struct ScreenshotMosaicStroke: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let points: [ScreenshotEditPoint]
     public let brushDiameter: Double
     public let pixelSize: Double
+    public let style: ScreenshotMosaicStyle
 
     public init(
         id: UUID = UUID(),
         points: [ScreenshotEditPoint],
         brushDiameter: Double = 40,
-        pixelSize: Double = 12
+        pixelSize: Double = 12,
+        style: ScreenshotMosaicStyle = .pixelate
     ) {
         self.id = id
         self.points = points
         self.brushDiameter = brushDiameter
         self.pixelSize = pixelSize
+        self.style = style
+    }
+}
+
+/// A rectangular redaction region that pixelates or blurs sensitive content.
+public struct ScreenshotMosaicRectAnnotation: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let start: ScreenshotEditPoint
+    public let end: ScreenshotEditPoint
+    public let pixelSize: Double
+    public let style: ScreenshotMosaicStyle
+
+    public init(
+        id: UUID = UUID(),
+        start: ScreenshotEditPoint,
+        end: ScreenshotEditPoint,
+        pixelSize: Double = 16,
+        style: ScreenshotMosaicStyle = .pixelate
+    ) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.pixelSize = pixelSize
+        self.style = style
+    }
+
+    public var minX: Double { min(start.x, end.x) }
+    public var minY: Double { min(start.y, end.y) }
+    public var maxX: Double { max(start.x, end.x) }
+    public var maxY: Double { max(start.y, end.y) }
+    public var width: Double { maxX - minX }
+    public var height: Double { maxY - minY }
+}
+
+/// A translucent marker stroke used to highlight text or UI regions.
+public struct ScreenshotHighlighterStroke: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let points: [ScreenshotEditPoint]
+    public let color: ScreenshotRGBAColor
+    public let lineWidth: Double
+    public let opacity: Double
+
+    public init(
+        id: UUID = UUID(),
+        points: [ScreenshotEditPoint],
+        color: ScreenshotRGBAColor,
+        lineWidth: Double = 28,
+        opacity: Double = 0.36
+    ) {
+        self.id = id
+        self.points = points
+        self.color = color
+        self.lineWidth = lineWidth
+        self.opacity = min(max(opacity, 0.1), 0.85)
     }
 }
 
 public struct ScreenshotRectangleAnnotation: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let start: ScreenshotEditPoint
+    public let end: ScreenshotEditPoint
+    public let color: ScreenshotRGBAColor
+    public let lineWidth: Double
+    public let isFilled: Bool
+
+    public init(
+        id: UUID = UUID(),
+        start: ScreenshotEditPoint,
+        end: ScreenshotEditPoint,
+        color: ScreenshotRGBAColor,
+        lineWidth: Double = 4,
+        isFilled: Bool = false
+    ) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.color = color
+        self.lineWidth = lineWidth
+        self.isFilled = isFilled
+    }
+
+    public var minX: Double { min(start.x, end.x) }
+    public var minY: Double { min(start.y, end.y) }
+    public var maxX: Double { max(start.x, end.x) }
+    public var maxY: Double { max(start.y, end.y) }
+    public var width: Double { maxX - minX }
+    public var height: Double { maxY - minY }
+}
+
+public struct ScreenshotEllipseAnnotation: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let start: ScreenshotEditPoint
+    public let end: ScreenshotEditPoint
+    public let color: ScreenshotRGBAColor
+    public let lineWidth: Double
+    public let isFilled: Bool
+
+    public init(
+        id: UUID = UUID(),
+        start: ScreenshotEditPoint,
+        end: ScreenshotEditPoint,
+        color: ScreenshotRGBAColor,
+        lineWidth: Double = 4,
+        isFilled: Bool = false
+    ) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.color = color
+        self.lineWidth = lineWidth
+        self.isFilled = isFilled
+    }
+
+    public var minX: Double { min(start.x, end.x) }
+    public var minY: Double { min(start.y, end.y) }
+    public var maxX: Double { max(start.x, end.x) }
+    public var maxY: Double { max(start.y, end.y) }
+    public var width: Double { maxX - minX }
+    public var height: Double { maxY - minY }
+}
+
+public struct ScreenshotLineAnnotation: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let start: ScreenshotEditPoint
     public let end: ScreenshotEditPoint
@@ -216,13 +352,6 @@ public struct ScreenshotRectangleAnnotation: Identifiable, Equatable, Sendable {
         self.color = color
         self.lineWidth = lineWidth
     }
-
-    public var minX: Double { min(start.x, end.x) }
-    public var minY: Double { min(start.y, end.y) }
-    public var maxX: Double { max(start.x, end.x) }
-    public var maxY: Double { max(start.y, end.y) }
-    public var width: Double { maxX - minX }
-    public var height: Double { maxY - minY }
 }
 
 public struct ScreenshotArrowAnnotation: Identifiable, Equatable, Sendable {
@@ -254,20 +383,47 @@ public struct ScreenshotTextAnnotation: Identifiable, Equatable, Sendable {
     public let text: String
     public let color: ScreenshotRGBAColor
     public let fontSize: Double
+    public let hasBackground: Bool
 
     public init(
         id: UUID = UUID(),
         origin: ScreenshotEditPoint,
         text: String,
         color: ScreenshotRGBAColor,
-        fontSize: Double = 48
+        fontSize: Double = 48,
+        hasBackground: Bool = false
     ) {
         self.id = id
         self.origin = origin
         self.text = text
         self.color = color
         self.fontSize = fontSize
+        self.hasBackground = hasBackground
     }
+}
+
+/// A crop rectangle in the current image's top-left pixel coordinate space.
+public struct ScreenshotCropAnnotation: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let start: ScreenshotEditPoint
+    public let end: ScreenshotEditPoint
+
+    public init(
+        id: UUID = UUID(),
+        start: ScreenshotEditPoint,
+        end: ScreenshotEditPoint
+    ) {
+        self.id = id
+        self.start = start
+        self.end = end
+    }
+
+    public var minX: Double { min(start.x, end.x) }
+    public var minY: Double { min(start.y, end.y) }
+    public var maxX: Double { max(start.x, end.x) }
+    public var maxY: Double { max(start.y, end.y) }
+    public var width: Double { maxX - minX }
+    public var height: Double { maxY - minY }
 }
 
 /// A numbered badge followed by an optional single-line explanation.
@@ -319,31 +475,45 @@ public struct ScreenshotSequenceAnnotation: Identifiable, Equatable, Sendable {
 /// One committed, immutable screenshot edit.
 public enum ScreenshotEditOperation: Identifiable, Equatable, Sendable {
     case freehand(ScreenshotFreehandStroke)
+    case highlighter(ScreenshotHighlighterStroke)
     case mosaic(ScreenshotMosaicStroke)
+    case mosaicRect(ScreenshotMosaicRectAnnotation)
     case rectangle(ScreenshotRectangleAnnotation)
+    case ellipse(ScreenshotEllipseAnnotation)
+    case line(ScreenshotLineAnnotation)
     case arrow(ScreenshotArrowAnnotation)
     case text(ScreenshotTextAnnotation)
     case sequence(ScreenshotSequenceAnnotation)
+    case crop(ScreenshotCropAnnotation)
 
     public var id: UUID {
         switch self {
         case let .freehand(stroke): stroke.id
+        case let .highlighter(stroke): stroke.id
         case let .mosaic(stroke): stroke.id
+        case let .mosaicRect(annotation): annotation.id
         case let .rectangle(annotation): annotation.id
+        case let .ellipse(annotation): annotation.id
+        case let .line(annotation): annotation.id
         case let .arrow(annotation): annotation.id
         case let .text(annotation): annotation.id
         case let .sequence(annotation): annotation.id
+        case let .crop(annotation): annotation.id
         }
     }
 
     public var tool: ScreenshotEditTool {
         switch self {
         case .freehand: .pen
-        case .mosaic: .mosaic
+        case .highlighter: .highlighter
+        case .mosaic, .mosaicRect: .mosaic
         case .rectangle: .rectangle
+        case .ellipse: .ellipse
+        case .line: .line
         case .arrow: .arrow
         case .text: .text
         case .sequence: .sequence
+        case .crop: .crop
         }
     }
 }

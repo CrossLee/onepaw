@@ -144,28 +144,28 @@ struct MainWindowView: View {
 
             ZStack {
                 if mountedTabs.contains(.overview) {
-                    OverviewTabView()
-                        .opacity(activeTab == .overview ? 1 : 0)
-                        .allowsHitTesting(activeTab == .overview)
-                        .accessibilityHidden(activeTab != .overview)
+                    PreservedTabContainer(isVisible: activeTab == .overview, model: model) {
+                        OverviewTabView()
+                    }
+                    .accessibilityHidden(activeTab != .overview)
                 }
                 if mountedTabs.contains(.media) {
-                    MediaTabView()
-                        .opacity(activeTab == .media ? 1 : 0)
-                        .allowsHitTesting(activeTab == .media)
-                        .accessibilityHidden(activeTab != .media)
+                    PreservedTabContainer(isVisible: activeTab == .media, model: model) {
+                        MediaTabView()
+                    }
+                    .accessibilityHidden(activeTab != .media)
                 }
                 if mountedTabs.contains(.transfer) {
-                    TransferTabView()
-                        .opacity(activeTab == .transfer ? 1 : 0)
-                        .allowsHitTesting(activeTab == .transfer)
-                        .accessibilityHidden(activeTab != .transfer)
+                    PreservedTabContainer(isVisible: activeTab == .transfer, model: model) {
+                        TransferTabView()
+                    }
+                    .accessibilityHidden(activeTab != .transfer)
                 }
                 if mountedTabs.contains(.tools) {
-                    ToolsTabView()
-                        .opacity(activeTab == .tools ? 1 : 0)
-                        .allowsHitTesting(activeTab == .tools)
-                        .accessibilityHidden(activeTab != .tools)
+                    PreservedTabContainer(isVisible: activeTab == .tools, model: model) {
+                        ToolsTabView()
+                    }
+                    .accessibilityHidden(activeTab != .tools)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -211,6 +211,9 @@ struct MainWindowView: View {
             if let notice = model.notice {
                 NoticeToast(text: notice) {
                     model.notice = nil
+                }
+                .onHover { hovering in
+                    model.setNoticeToastHovered(hovering)
                 }
                 .padding(.bottom, 18)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -909,22 +912,22 @@ private struct MediaTabView: View {
 
             ZStack {
                 if mountedSubTabs.contains(.capture) {
-                    CaptureAndRecordingWorkspace()
-                        .opacity(subTab == .capture ? 1 : 0)
-                        .allowsHitTesting(subTab == .capture)
-                        .accessibilityHidden(subTab != .capture)
+                    PreservedTabContainer(isVisible: subTab == .capture, model: model) {
+                        CaptureAndRecordingWorkspace()
+                    }
+                    .accessibilityHidden(subTab != .capture)
                 }
                 if mountedSubTabs.contains(.compress) {
-                    ImageCompressionPage(model: model.imageCompression)
-                        .opacity(subTab == .compress ? 1 : 0)
-                        .allowsHitTesting(subTab == .compress)
-                        .accessibilityHidden(subTab != .compress)
+                    PreservedTabContainer(isVisible: subTab == .compress, model: model) {
+                        ImageCompressionPage(model: model.imageCompression)
+                    }
+                    .accessibilityHidden(subTab != .compress)
                 }
                 if mountedSubTabs.contains(.color) {
-                    ColorSamplerPage(model: model.colorSampler)
-                        .opacity(subTab == .color ? 1 : 0)
-                        .allowsHitTesting(subTab == .color)
-                        .accessibilityHidden(subTab != .color)
+                    PreservedTabContainer(isVisible: subTab == .color, model: model) {
+                        ColorSamplerPage(model: model.colorSampler)
+                    }
+                    .accessibilityHidden(subTab != .color)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -940,12 +943,25 @@ private struct CaptureAndRecordingWorkspace: View {
     @EnvironmentObject private var model: AppModel
     @State private var showsRecordingFiles = false
 
-    private let primaryModes: [ScreenshotMode] = [.region, .window, .scrolling]
-    private let secondaryModes: [ScreenshotMode] = [.screen, .delayedScreen, .framedScreen, .multiWindow]
+    private let primaryScreenshotModes: [ScreenshotMode] = [.region, .window, .scrolling]
+    private let secondaryScreenshotModes: [ScreenshotMode] = [.screen, .delayedScreen, .framedScreen, .multiWindow]
+
+    private let threeColumns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+    ]
+
+    private let fourColumns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+    ]
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 20) {
                 if !model.hasScreenCapturePermission {
                     WarmScreenCapturePermissionCard()
                 }
@@ -954,100 +970,79 @@ private struct CaptureAndRecordingWorkspace: View {
                     activeRecordingCard
                 }
 
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 200), spacing: 12)],
-                    spacing: 12
-                ) {
-                    ForEach(primaryModes) { mode in
-                        CaptureModeBentoCard(mode: mode)
+                // MARK: Section 1 — 屏幕截图
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Label("屏幕截图", systemImage: "camera.viewfinder")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(OnePaneTheme.ink1)
+                        WarmPillBadge(
+                            text: "7 种模式",
+                            foreground: OnePaneTheme.emerald,
+                            background: OnePaneTheme.emerald.opacity(0.14)
+                        )
+                        Spacer()
+                        Text("自动复制剪贴板 · 支持标注 / OCR / 贴图")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(OnePaneTheme.ink3)
                     }
-                    recordingPrimaryCard
-                }
 
-                WarmBentoTile {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("更多模式")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(OnePaneTheme.ink2)
-                            Spacer()
-                            Button(showsRecordingFiles ? "收起录屏管理" : "展开录屏设置与成片") {
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    showsRecordingFiles.toggle()
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(OnePaneTheme.gold)
+                    LazyVGrid(columns: threeColumns, spacing: 12) {
+                        ForEach(primaryScreenshotModes) { mode in
+                            CaptureModeBentoCard(mode: mode, isFeatured: true)
                         }
+                    }
 
-                        HStack(spacing: 8) {
-                            ForEach(secondaryModes) { mode in
-                                Button {
-                                    model.capture(mode)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: mode.systemImage)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(OnePaneTheme.gold)
-                                        Text(mode.title)
-                                            .font(.system(size: 12.5, weight: .medium))
-                                            .foregroundStyle(OnePaneTheme.ink1)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(Color.white.opacity(0.04))
-                                    )
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(OnePaneTheme.tileBorder, lineWidth: 1)
-                                    }
-                                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(model.isCapturing || model.screenRecording.isBusy)
-                            }
-                        }
-
-                        HStack(spacing: 8) {
-                            ForEach(ScreenRecordingSource.allCases) { source in
-                                Button {
-                                    model.startRecording(source)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: source.systemImage)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(OnePaneTheme.amber)
-                                        Text(source.title)
-                                            .font(.system(size: 12, weight: .medium))
-                                            .foregroundStyle(OnePaneTheme.ink2)
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(Color.white.opacity(0.035))
-                                    )
-                                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(model.isCapturing || model.screenRecording.isBusy)
-                            }
-                            Spacer()
+                    LazyVGrid(columns: fourColumns, spacing: 12) {
+                        ForEach(secondaryScreenshotModes) { mode in
+                            CaptureModeBentoCard(mode: mode, isFeatured: false)
                         }
                     }
                 }
 
-                if showsRecordingFiles || model.selectedDestination == .recording {
-                    ScreenRecordingPage(model: model.screenRecording) { url in
-                        model.shareRecording(url)
-                    } onRecordingDeleted: { url in
-                        model.recordingWasDeleted(url)
+                // MARK: Section 2 — 屏幕录屏
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Label("屏幕录屏", systemImage: "record.circle")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(OnePaneTheme.ink1)
+                        WarmPillBadge(
+                            text: model.screenRecording.isRecording
+                                ? "录制中 · \(model.screenRecording.elapsedText)"
+                                : "60 fps · MP4",
+                            foreground: model.screenRecording.isRecording ? OnePaneTheme.danger : OnePaneTheme.amber,
+                            background: (model.screenRecording.isRecording ? OnePaneTheme.danger : OnePaneTheme.amber).opacity(0.14)
+                        )
+                        Spacer()
+                        WarmActionButton(
+                            title: showsRecordingFiles ? "收起录屏管理" : "录屏设置与成片",
+                            systemImage: showsRecordingFiles ? "chevron.up" : "film",
+                            role: .ghost,
+                            compact: true
+                        ) {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                showsRecordingFiles.toggle()
+                            }
+                        }
+                    }
+
+                    LazyVGrid(columns: threeColumns, spacing: 12) {
+                        ForEach(ScreenRecordingSource.allCases) { source in
+                            RecordingSourceBentoCard(source: source)
+                        }
+                    }
+
+                    if showsRecordingFiles || model.selectedDestination == .recording {
+                        ScreenRecordingPage(model: model.screenRecording) { url in
+                            model.shareRecording(url)
+                        } onRecordingDeleted: { url in
+                            model.recordingWasDeleted(url)
+                        }
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
 
+                // MARK: Section 3 — 最近截图
                 ContentSection(title: "最近截图") {
                     let screenshots = model.sharedItems.filter { $0.kind == .image }
                     if screenshots.isEmpty {
@@ -1064,42 +1059,6 @@ private struct CaptureAndRecordingWorkspace: View {
             }
             .padding(22)
         }
-    }
-
-    private var recordingPrimaryCard: some View {
-        let rec = model.screenRecording
-        return Button {
-            if rec.isRecording {
-                model.stopRecording()
-            } else if rec.isBusy {
-                model.cancelRecording()
-            } else {
-                model.startRecording(.currentDisplay)
-            }
-        } label: {
-            WarmBentoTile(interactive: true, isSelected: rec.isRecording) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Image(systemName: rec.isRecording ? "stop.circle.fill" : "record.circle")
-                            .font(.system(size: 20, weight: .medium))
-                            .foregroundStyle(rec.isRecording ? OnePaneTheme.danger : OnePaneTheme.amber)
-                        Spacer()
-                        WarmPillBadge(
-                            text: rec.isRecording ? rec.elapsedText : "MP4",
-                            foreground: rec.isRecording ? OnePaneTheme.danger : OnePaneTheme.ink2
-                        )
-                    }
-                    Text(rec.isRecording ? "停止录屏" : "屏幕录屏")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(OnePaneTheme.ink1)
-                    Text(rec.isRecording ? "点击停止并保存成片" : "录制屏幕并自动排除本窗口")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(OnePaneTheme.ink3)
-                        .lineLimit(2)
-                }
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     private var activeRecordingCard: some View {
@@ -1136,34 +1095,126 @@ private struct CaptureAndRecordingWorkspace: View {
 private struct CaptureModeBentoCard: View {
     @EnvironmentObject private var model: AppModel
     let mode: ScreenshotMode
+    let isFeatured: Bool
+
+    private var accentColor: Color {
+        isFeatured ? OnePaneTheme.emerald : OnePaneTheme.gold
+    }
 
     var body: some View {
         Button {
             model.capture(mode)
         } label: {
-            WarmBentoTile(interactive: true) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
+            WarmBentoTile(
+                padding: EdgeInsets(
+                    top: isFeatured ? 13 : 11,
+                    leading: 14,
+                    bottom: isFeatured ? 13 : 11,
+                    trailing: 14
+                ),
+                interactive: true
+            ) {
+                VStack(alignment: .leading, spacing: isFeatured ? 8 : 6) {
+                    HStack(spacing: 6) {
                         Image(systemName: mode.systemImage)
-                            .font(.system(size: 20, weight: .medium))
-                            .foregroundStyle(OnePaneTheme.emerald)
-                        Spacer()
+                            .font(.system(size: isFeatured ? 16 : 14.5, weight: .medium))
+                            .foregroundStyle(accentColor)
+                            .frame(width: isFeatured ? 28 : 24, height: isFeatured ? 28 : 24)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(accentColor.opacity(0.13))
+                            )
+                        Spacer(minLength: 4)
                         if let key = model.compactShortcutLabel(for: mode.shortcutCommand) {
                             WarmKeycap(text: key)
                         }
                     }
+
                     Text(mode.title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: isFeatured ? 14.5 : 13.5, weight: .semibold))
                         .foregroundStyle(OnePaneTheme.ink1)
+                        .lineLimit(1)
+
                     Text(mode.summary)
                         .font(.system(size: 11.5))
                         .foregroundStyle(OnePaneTheme.ink3)
                         .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    Spacer(minLength: 0)
                 }
+                .frame(maxWidth: .infinity, minHeight: isFeatured ? 94 : 84, alignment: .topLeading)
             }
         }
         .buttonStyle(.plain)
         .disabled(model.isCapturing || model.screenRecording.isBusy)
+    }
+}
+
+private struct RecordingSourceBentoCard: View {
+    @EnvironmentObject private var model: AppModel
+    let source: ScreenRecordingSource
+
+    private var isActiveSource: Bool {
+        model.screenRecording.isRecording && model.screenRecording.activeSource == source
+    }
+
+    var body: some View {
+        let rec = model.screenRecording
+        Button {
+            if isActiveSource {
+                model.stopRecording()
+            } else if rec.isBusy {
+                model.cancelRecording()
+            } else {
+                model.startRecording(source)
+            }
+        } label: {
+            WarmBentoTile(
+                padding: EdgeInsets(top: 13, leading: 14, bottom: 13, trailing: 14),
+                interactive: true,
+                isSelected: isActiveSource
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: isActiveSource ? "stop.circle.fill" : source.systemImage)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(isActiveSource ? OnePaneTheme.danger : OnePaneTheme.amber)
+                            .frame(width: 28, height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill((isActiveSource ? OnePaneTheme.danger : OnePaneTheme.amber).opacity(0.14))
+                            )
+                        Spacer(minLength: 4)
+                        if isActiveSource {
+                            WarmPillBadge(
+                                text: rec.elapsedText,
+                                foreground: OnePaneTheme.danger,
+                                background: OnePaneTheme.danger.opacity(0.18)
+                            )
+                        } else if let key = model.compactShortcutLabel(for: source.shortcutCommand) {
+                            WarmKeycap(text: key)
+                        }
+                    }
+
+                    Text(isActiveSource ? "停止并保存" : source.title)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                        .lineLimit(1)
+
+                    Text(isActiveSource ? "点击立即结束录制并保存成片" : source.summary)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(OnePaneTheme.ink3)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 94, alignment: .topLeading)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isCapturing || (rec.isBusy && !isActiveSource))
     }
 }
 
@@ -1219,16 +1270,16 @@ private struct TransferTabView: View {
 
             ZStack {
                 if mountedSubTabs.contains(.lan) {
-                    UnifiedLANTransferView(initialFilter: model.selectedDestination == .inbox ? .incoming : .all)
-                        .opacity(subTab == .lan ? 1 : 0)
-                        .allowsHitTesting(subTab == .lan)
-                        .accessibilityHidden(subTab != .lan)
+                    PreservedTabContainer(isVisible: subTab == .lan, model: model) {
+                        UnifiedLANTransferView(initialFilter: model.selectedDestination == .inbox ? .incoming : .all)
+                    }
+                    .accessibilityHidden(subTab != .lan)
                 }
                 if mountedSubTabs.contains(.clipboard) {
-                    HistoryPage()
-                        .opacity(subTab == .clipboard ? 1 : 0)
-                        .allowsHitTesting(subTab == .clipboard)
-                        .accessibilityHidden(subTab != .clipboard)
+                    PreservedTabContainer(isVisible: subTab == .clipboard, model: model) {
+                        HistoryPage()
+                    }
+                    .accessibilityHidden(subTab != .clipboard)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1508,6 +1559,7 @@ private struct WarmActivityHeatmapCard: View {
                 }
             }
         }
+        .background(ArrowCursorRectView())
     }
 
     private func weekdayAxisLabel(_ text: String) -> some View {
@@ -1548,6 +1600,7 @@ private struct WarmActivityHeatmapCard: View {
             .buttonStyle(.plain)
             .onHover { hovering in
                 if hovering {
+                    NSCursor.arrow.set()
                     hoveredDay = day
                 } else if hoveredDay?.id == day.id {
                     hoveredDay = nil
@@ -1609,16 +1662,16 @@ private struct ToolsTabView: View {
 
             ZStack {
                 if mountedSubTabs.contains(.translation) {
-                    TextTranslationPage()
-                        .opacity(subTab == .translation ? 1 : 0)
-                        .allowsHitTesting(subTab == .translation)
-                        .accessibilityHidden(subTab != .translation)
+                    PreservedTabContainer(isVisible: subTab == .translation, model: model) {
+                        TextTranslationPage()
+                    }
+                    .accessibilityHidden(subTab != .translation)
                 }
                 if mountedSubTabs.contains(.developer) {
-                    DeveloperToolsPage(model: model.developerTools)
-                        .opacity(subTab == .developer ? 1 : 0)
-                        .allowsHitTesting(subTab == .developer)
-                        .accessibilityHidden(subTab != .developer)
+                    PreservedTabContainer(isVisible: subTab == .developer, model: model) {
+                        DeveloperToolsPage(model: model.developerTools)
+                    }
+                    .accessibilityHidden(subTab != .developer)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1826,5 +1879,87 @@ private struct UnifiedSettingsSheet: View {
         default:
             return "2.0"
         }
+    }
+}
+
+// MARK: - AppKit-Backed Tab Visibility & Cursor Helpers
+
+private struct PreservedTabRoot<Content: View>: View {
+    let model: AppModel
+    let content: Content
+
+    var body: some View {
+        content
+            .environmentObject(model)
+            .preferredColorScheme(.dark)
+            .tint(OnePaneTheme.gold)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Keeps inactive tabs mounted while truly hiding their AppKit `NSView` hierarchy.
+/// SwiftUI `.opacity(0)` + `.allowsHitTesting(false)` leaves underlying `NSTextView`
+/// and selectable-text cursor rects active on macOS, causing I-beam cursors from
+/// hidden tabs (such as Translation) to bleed onto visible tabs (such as the
+/// transfer calendar heatmap).
+private struct PreservedTabContainer<Content: View>: NSViewRepresentable {
+    let isVisible: Bool
+    let model: AppModel
+    let content: Content
+
+    init(isVisible: Bool, model: AppModel, @ViewBuilder content: () -> Content) {
+        self.isVisible = isVisible
+        self.model = model
+        self.content = content()
+    }
+
+    func makeNSView(context: Context) -> NSHostingView<PreservedTabRoot<Content>> {
+        let hostingView = NSHostingView(
+            rootView: PreservedTabRoot(model: model, content: content)
+        )
+        hostingView.sizingOptions = []
+        hostingView.isHidden = !isVisible
+        return hostingView
+    }
+
+    func updateNSView(_ nsView: NSHostingView<PreservedTabRoot<Content>>, context: Context) {
+        nsView.rootView = PreservedTabRoot(model: model, content: content)
+        let shouldHide = !isVisible
+        if nsView.isHidden != shouldHide {
+            if shouldHide,
+               let window = nsView.window,
+               let responderView = window.firstResponder as? NSView,
+               responderView.isDescendant(of: nsView) {
+                window.makeFirstResponder(nil)
+            }
+            nsView.isHidden = shouldHide
+            nsView.window?.invalidateCursorRects(for: nsView)
+            if !shouldHide {
+                nsView.window?.resetCursorRects()
+                NSCursor.arrow.set()
+            }
+        }
+    }
+}
+
+/// Registers an explicit default arrow cursor rect without intercepting pointer events.
+private struct ArrowCursorRectView: NSViewRepresentable {
+    func makeNSView(context: Context) -> ArrowCursorNSView {
+        ArrowCursorNSView()
+    }
+
+    func updateNSView(_ nsView: ArrowCursorNSView, context: Context) {
+        nsView.window?.invalidateCursorRects(for: nsView)
+    }
+}
+
+private final class ArrowCursorNSView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .arrow)
     }
 }

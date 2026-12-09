@@ -33,7 +33,8 @@ private struct ScreenshotEditorLoadingView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(OnePaneTheme.shellBottom)
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -346,10 +347,21 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             failureMessage: nil
         ))
         let window = ScreenshotEditorWindow(contentViewController: hostingController)
+        let activeScreen = NSScreen.main ?? NSScreen.screens.first
+        let backingScale = max(1, activeScreen?.backingScaleFactor ?? 2)
+        let visibleFrame = activeScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let initialContentSize = Self.preferredContentSize(
+            for: imageMetadata,
+            screenVisibleFrame: visibleFrame,
+            backingScale: backingScale
+        )
         window.title = "编辑截图 — \(ApplicationBrand.displayName)"
-        window.setContentSize(NSSize(width: 1120, height: 760))
-        window.minSize = NSSize(width: 880, height: 580)
+        window.setContentSize(initialContentSize)
+        window.minSize = NSSize(width: 880, height: 560)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.075, blue: 0.065, alpha: 1.0)
+        window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior = [.managed, .participatesInCycle, .fullScreenAuxiliary]
@@ -358,6 +370,26 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
         super.init(window: window)
         window.delegate = self
         installPinButton()
+    }
+
+    static func preferredContentSize(
+        for metadata: ScreenshotEditorImageMetadata,
+        screenVisibleFrame: NSRect,
+        backingScale: CGFloat
+    ) -> NSSize {
+        let scale = max(1, backingScale)
+        let logicalImageWidth = CGFloat(max(1, metadata.pixelWidth)) / scale
+        let logicalImageHeight = CGFloat(max(1, metadata.pixelHeight)) / scale
+        let horizontalChrome: CGFloat = 32
+        let verticalChrome: CGFloat = 78
+        let minWidth: CGFloat = 920
+        let minHeight: CGFloat = 580
+        let maxWidth = max(minWidth, floor(screenVisibleFrame.width * 0.90))
+        let maxHeight = max(minHeight, floor(screenVisibleFrame.height * 0.88))
+
+        let desiredWidth = min(max(logicalImageWidth + horizontalChrome, minWidth), maxWidth)
+        let desiredHeight = min(max(logicalImageHeight + verticalChrome, minHeight), maxHeight)
+        return NSSize(width: desiredWidth, height: desiredHeight)
     }
 
     @available(*, unavailable)
@@ -438,10 +470,12 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             editorWindow.isTextAnnotationEditing = nil
             editorWindow.onCancelTextEditing = nil
         }
+        let closingWindow = window
         window?.delegate = nil
         let handler = onClose
         onClose = nil
         handler?()
+        MainWindowActivationPolicy.sync(excluding: closingWindow)
     }
 
     private func installPinButton() {
@@ -535,10 +569,14 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
                 model?.copyToPasteboard()
             }
             editorWindow.isTextAnnotationEditing = { [weak model] in
-                model?.activeTextEntry != nil
+                model?.activeTextEntry != nil || model?.pendingCrop != nil
             }
             editorWindow.onCancelTextEditing = { [weak model] in
-                model?.cancelTextEditing() ?? false
+                guard let model else { return false }
+                if model.cancelTextEditing() {
+                    return true
+                }
+                return model.cancelPendingCrop()
             }
         }
 

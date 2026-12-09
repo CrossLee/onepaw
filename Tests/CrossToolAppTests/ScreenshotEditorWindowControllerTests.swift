@@ -469,6 +469,94 @@ struct ScreenshotEditorWindowControllerTests {
         }
     }
 
+    @Test("Editor window sizes generously to match Retina screenshots without shrinking them unnecessarily")
+    func preferredContentSizeAdaptsToScreenshotResolution() {
+        let screenFrame = NSRect(x: 0, y: 0, width: 1728, height: 1080)
+        let retinaScreenshot = ScreenshotEditorImageMetadata(pixelWidth: 2184, pixelHeight: 1704)
+        let size = ScreenshotEditorWindowController.preferredContentSize(
+            for: retinaScreenshot,
+            screenVisibleFrame: screenFrame,
+            backingScale: 2
+        )
+
+        #expect(size.width >= 1120)
+        #expect(size.height >= 920)
+        #expect(size.width <= floor(screenFrame.width * 0.90))
+        #expect(size.height <= floor(screenFrame.height * 0.88))
+
+        let tinyScreenshot = ScreenshotEditorImageMetadata(pixelWidth: 320, pixelHeight: 200)
+        let clampedMin = ScreenshotEditorWindowController.preferredContentSize(
+            for: tinyScreenshot,
+            screenVisibleFrame: screenFrame,
+            backingScale: 2
+        )
+        #expect(clampedMin == NSSize(width: 920, height: 580))
+    }
+
+    @Test("Crop updates pixel dimensions losslessly and restores original bounds on undo")
+    func cropAndUndoRestoreExactDimensions() throws {
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil,
+            width: 400,
+            height: 300,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+        let image = try #require(context.makeImage())
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("crop-test-\(UUID().uuidString).png")
+        let model = try ScreenshotEditorViewModel(
+            sourceURL: tempURL,
+            decodedImage: ScreenshotEditorDecodedImage(image: image),
+            onSharePNG: { _ in }
+        )
+
+        model.selectTool(.crop)
+        model.beginInteraction(at: .init(x: 50, y: 40))
+        model.updateInteraction(to: .init(x: 250, y: 190))
+        model.endInteraction(at: .init(x: 250, y: 190))
+        #expect(model.pendingCrop != nil)
+        #expect(model.applyPendingCrop())
+        #expect(model.pixelWidth == 200)
+        #expect(model.pixelHeight == 150)
+
+        // Draw a blur box redaction + filled ellipse + highlighter on the cropped image
+        model.selectTool(.mosaic)
+        model.mosaicStyle = .blur
+        model.mosaicMode = .box
+        model.beginInteraction(at: .init(x: 10, y: 10))
+        model.endInteraction(at: .init(x: 80, y: 60))
+
+        model.selectTool(.ellipse)
+        model.shapeIsFilled = true
+        model.beginInteraction(at: .init(x: 20, y: 20))
+        model.endInteraction(at: .init(x: 90, y: 80))
+
+        model.selectTool(.highlighter)
+        model.beginInteraction(at: .init(x: 10, y: 100))
+        model.endInteraction(at: .init(x: 150, y: 100))
+
+        #expect(model.committedOperations.count == 4)
+
+        // Undoing back past the crop restores the original 400×300 dimensions
+        model.undo()
+        model.undo()
+        model.undo()
+        model.undo()
+        #expect(model.pixelWidth == 400)
+        #expect(model.pixelHeight == 300)
+
+        // Redoing re-applies the crop cleanly
+        model.redo()
+        #expect(model.pixelWidth == 200)
+        #expect(model.pixelHeight == 150)
+    }
+
     private func makeKeyEvent(
         type: NSEvent.EventType = .keyDown,
         modifierFlags: NSEvent.ModifierFlags = [],

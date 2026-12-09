@@ -4,13 +4,66 @@ import Testing
 
 @Test func screenshotEditToolsKeepStableToolbarOrderIncludingTextAndSequence() {
     #expect(ScreenshotEditTool.allCases == [
-        .pen,
-        .mosaic,
         .rectangle,
+        .ellipse,
         .arrow,
+        .line,
+        .pen,
+        .highlighter,
+        .mosaic,
         .text,
         .sequence,
+        .crop,
     ])
+}
+
+@Test func screenshotEditNewToolsRoundTripToolIdentityAndPayloads() {
+    let ellipse = ScreenshotEditOperation.ellipse(
+        ScreenshotEllipseAnnotation(
+            id: fixedID(40),
+            start: point(10, 20),
+            end: point(90, 120),
+            color: .green,
+            lineWidth: 5,
+            isFilled: true
+        )
+    )
+    let line = ScreenshotEditOperation.line(
+        ScreenshotLineAnnotation(
+            id: fixedID(41),
+            start: point(0, 0),
+            end: point(100, 50),
+            color: .blue,
+            lineWidth: 4
+        )
+    )
+    let highlighter = ScreenshotEditOperation.highlighter(
+        ScreenshotHighlighterStroke(
+            id: fixedID(42),
+            points: [point(5, 5), point(80, 5)],
+            color: .yellow,
+            lineWidth: 32
+        )
+    )
+    let mosaicRect = ScreenshotEditOperation.mosaicRect(
+        ScreenshotMosaicRectAnnotation(
+            id: fixedID(43),
+            start: point(12, 16),
+            end: point(112, 66),
+            pixelSize: 18,
+            style: .blur
+        )
+    )
+    let crop = ScreenshotEditOperation.crop(
+        ScreenshotCropAnnotation(
+            id: fixedID(44),
+            start: point(20, 30),
+            end: point(220, 180)
+        )
+    )
+
+    let operations = [ellipse, line, highlighter, mosaicRect, crop]
+    #expect(operations.map(\.tool) == [.ellipse, .line, .highlighter, .mosaic, .crop])
 }
 
 @Test func screenshotEditHistoryCommitsEveryOperationKindInOrder() {

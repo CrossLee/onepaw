@@ -125,9 +125,13 @@ struct ScreenshotEditorCanvasInteractionTests {
     )
 
     private static let drawingTools: [ScreenshotEditTool] = [
-        .pen,
-        .mosaic,
         .rectangle,
+        .ellipse,
         .arrow,
+        .line,
+        .pen,
+        .highlighter,
+        .mosaic,
+        .crop,
     ]
 }

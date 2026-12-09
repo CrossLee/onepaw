@@ -298,15 +298,45 @@ struct SharedItemRow: View {
     let showsRemove: Bool
     var showsPublish = false
     @State private var isHovering = false
+    @State private var isHoveringLink = false
+
+    private var webURL: URL? {
+        item.detectedWebURL
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             thumbnail
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(OnePaneTheme.ink1)
-                    .lineLimit(1)
+                if let webURL {
+                    Button {
+                        model.openSharedLink(webURL)
+                    } label: {
+                        Text(item.title)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(OnePaneTheme.sky)
+                            .underline(isHoveringLink)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("在默认浏览器中打开 \(webURL.absoluteString)")
+                    .accessibilityLabel("在默认浏览器中打开链接")
+                    .onHover { hovering in
+                        isHoveringLink = hovering
+                        if hovering {
+                            NSCursor.pointingHand.set()
+                        } else {
+                            NSCursor.arrow.set()
+                        }
+                    }
+                } else {
+                    Text(item.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(OnePaneTheme.ink1)
+                        .lineLimit(1)
+                }
                 HStack(spacing: 5) {
                     if let bytes = item.byteCount {
                         Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
@@ -327,6 +357,19 @@ struct SharedItemRow: View {
             Spacer()
             HStack(spacing: 6) {
                 if item.kind == .text {
+                    if let webURL {
+                        Button {
+                            model.openSharedLink(webURL)
+                        } label: {
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 12))
+                                .foregroundStyle(OnePaneTheme.sky)
+                                .frame(width: 26, height: 26)
+                                .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("在默认浏览器中打开")
+                    }
                     Button {
                         model.copyText(item)
                     } label: {
@@ -337,7 +380,7 @@ struct SharedItemRow: View {
                             .background(Circle().fill(Color.white.opacity(isHovering ? 0.09 : 0.04)))
                     }
                     .buttonStyle(.plain)
-                    .help("复制文字")
+                    .help(webURL == nil ? "复制文字" : "复制链接")
                 } else {
                     Button {
                         model.reveal(item)
@@ -389,6 +432,13 @@ struct SharedItemRow: View {
         if item.kind == .image, let url = item.fileURL {
             AsyncDownsampledThumbnail(url: url, maxPixelSize: 128)
                 .frame(width: 44, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        } else if webURL != nil {
+            Image(systemName: "link")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(OnePaneTheme.sky)
+                .frame(width: 44, height: 36)
+                .background(Color.white.opacity(0.05))
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
             Image(systemName: item.kind == .text ? "text.alignleft" : "doc.fill")

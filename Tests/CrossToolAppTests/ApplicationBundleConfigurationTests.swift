@@ -136,6 +136,29 @@ struct ApplicationBundleConfigurationTests {
     }
 
     @MainActor
+    @Test("Activation policy shows a Dock icon while the main window or editor is open and returns to accessory mode when closed")
+    func activationPolicyTracksVisiblePrimaryWindows() {
+        #expect(
+            MainWindowActivationPolicy.desiredPolicy(
+                hasActiveMainWindow: true,
+                hasActiveScreenshotEditor: false
+            ) == .regular
+        )
+        #expect(
+            MainWindowActivationPolicy.desiredPolicy(
+                hasActiveMainWindow: false,
+                hasActiveScreenshotEditor: true
+            ) == .regular
+        )
+        #expect(
+            MainWindowActivationPolicy.desiredPolicy(
+                hasActiveMainWindow: false,
+                hasActiveScreenshotEditor: false
+            ) == .accessory
+        )
+    }
+
+    @MainActor
     @Test("A cold-launch main-window request waits for the app model")
     func mainWindowBrokerQueuesAndCoalescesColdLaunchRequests() {
         let broker = MainWindowOpenRequestBroker()

@@ -625,6 +625,52 @@ func removeOutgoingFilesByURL() throws {
     #expect(Set(restored.incomingSnapshot().map(\.id)) == Set(items.map(\.id)))
 }
 
+@Test func sharedTextWebURLDetectionAcceptsSafeHTTPAndWWWLinksAndRejectsUnsafeOrPlainText() {
+    let httpsItem = SharedItem(
+        kind: .text,
+        direction: .incoming,
+        title: "https://github.com/CrossLee/onepaw/releases/tag/v2.0.1…",
+        detail: "  https://github.com/CrossLee/onepaw/releases/tag/v2.0.1  \n",
+        mimeType: "text/plain; charset=utf-8"
+    )
+    #expect(httpsItem.detectedWebURL?.absoluteString == "https://github.com/CrossLee/onepaw/releases/tag/v2.0.1")
+
+    let httpItem = SharedItem(
+        kind: .text,
+        direction: .outgoing,
+        title: "http://192.168.1.10:8080/status",
+        detail: "http://192.168.1.10:8080/status",
+        mimeType: "text/plain; charset=utf-8"
+    )
+    #expect(httpItem.detectedWebURL?.absoluteString == "http://192.168.1.10:8080/status")
+
+    let wwwItem = SharedItem(
+        kind: .text,
+        direction: .incoming,
+        title: "www.apple.com/macos",
+        detail: "www.apple.com/macos",
+        mimeType: "text/plain; charset=utf-8"
+    )
+    #expect(wwwItem.detectedWebURL?.absoluteString == "https://www.apple.com/macos")
+
+    // Non-text items never expose a web URL even if their title looks like one
+    let fileItem = SharedItem(
+        kind: .file,
+        direction: .outgoing,
+        title: "https://example.com",
+        detail: "https://example.com",
+        mimeType: "application/octet-stream"
+    )
+    #expect(fileItem.detectedWebURL == nil)
+
+    // Unsafe schemes, empty hosts, and multi-word text are rejected
+    #expect(SharedItem.detectedWebURL(in: "file:///etc/passwd") == nil)
+    #expect(SharedItem.detectedWebURL(in: "javascript:alert(1)") == nil)
+    #expect(SharedItem.detectedWebURL(in: "https://") == nil)
+    #expect(SharedItem.detectedWebURL(in: "看看这个 https://example.com") == nil)
+    #expect(SharedItem.detectedWebURL(in: "普通共享文字") == nil)
+}
+
 private func makeTemporaryDirectory() throws -> URL {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("crosstool-tests-\(UUID().uuidString)", isDirectory: true)

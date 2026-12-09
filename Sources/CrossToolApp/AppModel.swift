@@ -42,7 +42,15 @@ final class AppModel: ObservableObject {
     @Published private(set) var sharedItems: [SharedItem] = []
     @Published private(set) var receivedItems: [SharedItem] = []
     @Published private(set) var publicItems: [SharedItem] = []
-    @Published var notice: String?
+    @Published var notice: String? {
+        didSet {
+            handleNoticeChanged()
+        }
+    }
+    var noticeAutoDismissDelay: Duration = .seconds(3.2)
+    private var noticeGeneration: UInt64 = 0
+    private var noticeAutoDismissTask: Task<Void, Never>?
+    private var isNoticeToastHovered = false
     // Capture activity is intentionally not `@Published` globally. Publishing
     // it used to invalidate the entire main window, which could restart an
     // expensive HDR thumbnail decode on the image-compression page before the
@@ -491,6 +499,48 @@ final class AppModel: ObservableObject {
         imageCompression.addImagesFromExternalOpen(urls)
     }
 
+    func setNoticeToastHovered(_ hovered: Bool) {
+        guard isNoticeToastHovered != hovered else { return }
+        isNoticeToastHovered = hovered
+        if hovered {
+            noticeAutoDismissTask?.cancel()
+            noticeAutoDismissTask = nil
+        } else if notice != nil {
+            scheduleNoticeAutoDismiss(after: .seconds(1.2))
+        }
+    }
+
+    private func handleNoticeChanged() {
+        noticeAutoDismissTask?.cancel()
+        noticeAutoDismissTask = nil
+        guard notice != nil else {
+            isNoticeToastHovered = false
+            return
+        }
+        noticeGeneration &+= 1
+        guard !isNoticeToastHovered else { return }
+        scheduleNoticeAutoDismiss(after: noticeAutoDismissDelay)
+    }
+
+    private func scheduleNoticeAutoDismiss(after delay: Duration) {
+        let generation = noticeGeneration
+        noticeAutoDismissTask?.cancel()
+        noticeAutoDismissTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            guard let self,
+                  !Task.isCancelled,
+                  self.noticeGeneration == generation,
+                  !self.isNoticeToastHovered else {
+                return
+            }
+            self.notice = nil
+        }
+    }
+
     func presentMainWindow() {
         mainWindowOpenRequestID &+= 1
     }
@@ -769,6 +819,14 @@ final class AppModel: ObservableObject {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         notice = "文字已复制"
+    }
+
+    func openSharedLink(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return
+        }
+        NSWorkspace.shared.open(url)
     }
 
     func sampleAndCopyColor() {

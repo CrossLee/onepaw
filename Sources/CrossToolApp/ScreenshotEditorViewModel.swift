@@ -18,6 +18,7 @@ struct ScreenshotTextEditingDraft: Identifiable, Equatable {
     var text: String
     var color: ScreenshotRGBAColor
     var fontSize: Double
+    var hasBackground: Bool = false
 
     var resolvedNumber: Int {
         Int(numberText) ?? fallbackNumber
@@ -31,7 +32,8 @@ struct ScreenshotTextEditingDraft: Identifiable, Equatable {
                 origin: origin,
                 text: text,
                 color: color,
-                fontSize: fontSize
+                fontSize: fontSize,
+                hasBackground: hasBackground
             ))
         case .sequence:
             return .sequence(ScreenshotSequenceAnnotation(
@@ -51,23 +53,36 @@ final class ScreenshotEditorViewModel: ObservableObject {
     typealias ShareHandler = @MainActor (Data) throws -> Void
     typealias PinHandler = @MainActor (CGImage) throws -> Void
 
-    @Published var selectedTool: ScreenshotEditTool = .pen
+    static let minimumZoomScale: Double = 0.25
+    static let maximumZoomScale: Double = 4.0
+
+    @Published var selectedTool: ScreenshotEditTool = .rectangle
     @Published var selectedColor = ScreenshotRGBAColor(red: 0.96, green: 0.19, blue: 0.23) {
         didSet { refreshActiveTextStyle() }
     }
-    @Published var lineWidth: Double = 8
+    @Published var lineWidth: Double = 6
+    @Published var highlighterWidth: Double = 32
+    @Published var shapeIsFilled = false
     @Published var mosaicBrushDiameter: Double = 48
     @Published var mosaicPixelSize: Double = 18
-    @Published var textFontSize: Double = 48 {
+    @Published var mosaicStyle: ScreenshotMosaicStyle = .pixelate {
+        didSet { refreshMosaicPreviewIfActive() }
+    }
+    @Published var mosaicMode: ScreenshotMosaicMode = .box
+    @Published var textFontSize: Double = 44 {
         didSet { refreshActiveTextStyle() }
     }
+    @Published var textHasBackground = false {
+        didSet { refreshActiveTextStyle() }
+    }
+    /// `nil` means automatic Fit-to-Canvas mode; a concrete value pins zoom (e.g. `1.0` = 100%).
+    @Published private(set) var zoomScale: Double?
 
     @Published private(set) var previewImage: CGImage
-    /// Generated lazily when the user first paints with the mosaic tool.
-    /// Long screenshots can be tens of megapixels; eagerly allocating a
-    /// second full-resolution bitmap would make merely opening them costly.
+    /// Generated lazily when the user first paints/boxes with the mosaic/blur tool.
     @Published private(set) var mosaicPreviewImage: CGImage?
     @Published private(set) var draftOperation: ScreenshotEditOperation?
+    @Published private(set) var pendingCrop: ScreenshotCropAnnotation?
     @Published private(set) var activeTextEntry: ScreenshotTextEditingDraft?
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
@@ -79,8 +94,8 @@ final class ScreenshotEditorViewModel: ObservableObject {
     @Published private(set) var recognizedText = ""
     @Published private(set) var textCopyMessage: String?
 
-    let pixelWidth: Int
-    let pixelHeight: Int
+    @Published private(set) var pixelWidth: Int
+    @Published private(set) var pixelHeight: Int
 
     var requestClose: (() -> Void)?
     weak var presentingWindow: NSWindow?
@@ -180,6 +195,14 @@ final class ScreenshotEditorViewModel: ObservableObject {
         textRecognitionState == .recognized && !recognizedText.isEmpty
     }
 
+    func dismissStatusMessage() {
+        statusMessage = nil
+    }
+
+    func dismissTextCopyMessage() {
+        textCopyMessage = nil
+    }
+
     func startAutomaticTextRecognition() {
         guard textRecognitionState == .idle else { return }
         beginTextRecognition()
@@ -210,6 +233,9 @@ final class ScreenshotEditorViewModel: ObservableObject {
 
     func beginInteraction(at point: ScreenshotEditPoint) {
         statusMessage = nil
+        if selectedTool != .crop {
+            pendingCrop = nil
+        }
         switch selectedTool {
         case .pen:
             draftOperation = .freehand(ScreenshotFreehandStroke(
@@ -217,15 +243,48 @@ final class ScreenshotEditorViewModel: ObservableObject {
                 color: selectedColor,
                 lineWidth: lineWidth
             ))
+        case .highlighter:
+            draftOperation = .highlighter(ScreenshotHighlighterStroke(
+                points: [point],
+                color: selectedColor,
+                lineWidth: highlighterWidth
+            ))
         case .mosaic:
             prepareMosaicPreviewIfNeeded()
-            draftOperation = .mosaic(ScreenshotMosaicStroke(
-                points: [point],
-                brushDiameter: mosaicBrushDiameter,
-                pixelSize: mosaicPixelSize
-            ))
+            switch mosaicMode {
+            case .box:
+                draftOperation = .mosaicRect(ScreenshotMosaicRectAnnotation(
+                    start: point,
+                    end: point,
+                    pixelSize: mosaicPixelSize,
+                    style: mosaicStyle
+                ))
+            case .brush:
+                draftOperation = .mosaic(ScreenshotMosaicStroke(
+                    points: [point],
+                    brushDiameter: mosaicBrushDiameter,
+                    pixelSize: mosaicPixelSize,
+                    style: mosaicStyle
+                ))
+            }
         case .rectangle:
             draftOperation = .rectangle(ScreenshotRectangleAnnotation(
+                start: point,
+                end: point,
+                color: selectedColor,
+                lineWidth: lineWidth,
+                isFilled: shapeIsFilled
+            ))
+        case .ellipse:
+            draftOperation = .ellipse(ScreenshotEllipseAnnotation(
+                start: point,
+                end: point,
+                color: selectedColor,
+                lineWidth: lineWidth,
+                isFilled: shapeIsFilled
+            ))
+        case .line:
+            draftOperation = .line(ScreenshotLineAnnotation(
                 start: point,
                 end: point,
                 color: selectedColor,
@@ -238,6 +297,10 @@ final class ScreenshotEditorViewModel: ObservableObject {
                 color: selectedColor,
                 lineWidth: lineWidth
             ))
+        case .crop:
+            let crop = ScreenshotCropAnnotation(start: point, end: point)
+            pendingCrop = crop
+            draftOperation = .crop(crop)
         case .text, .sequence:
             beginTextEditing(at: point)
             return
@@ -271,6 +334,22 @@ final class ScreenshotEditorViewModel: ObservableObject {
                 color: stroke.color,
                 lineWidth: stroke.lineWidth
             ))
+        case .highlighter(let stroke):
+            guard stroke.points.last != point,
+                  forceTerminalPoint || shouldAppend(
+                      point,
+                      after: stroke.points.last,
+                      minimumDistance: max(1.2, stroke.lineWidth / 6)
+                  ) else {
+                return
+            }
+            self.draftOperation = .highlighter(ScreenshotHighlighterStroke(
+                id: stroke.id,
+                points: stroke.points + [point],
+                color: stroke.color,
+                lineWidth: stroke.lineWidth,
+                opacity: stroke.opacity
+            ))
         case .mosaic(let stroke):
             guard stroke.points.last != point,
                   forceTerminalPoint || shouldAppend(
@@ -284,10 +363,37 @@ final class ScreenshotEditorViewModel: ObservableObject {
                 id: stroke.id,
                 points: stroke.points + [point],
                 brushDiameter: stroke.brushDiameter,
-                pixelSize: stroke.pixelSize
+                pixelSize: stroke.pixelSize,
+                style: stroke.style
+            ))
+        case .mosaicRect(let annotation):
+            self.draftOperation = .mosaicRect(ScreenshotMosaicRectAnnotation(
+                id: annotation.id,
+                start: annotation.start,
+                end: point,
+                pixelSize: annotation.pixelSize,
+                style: annotation.style
             ))
         case .rectangle(let annotation):
             self.draftOperation = .rectangle(ScreenshotRectangleAnnotation(
+                id: annotation.id,
+                start: annotation.start,
+                end: point,
+                color: annotation.color,
+                lineWidth: annotation.lineWidth,
+                isFilled: annotation.isFilled
+            ))
+        case .ellipse(let annotation):
+            self.draftOperation = .ellipse(ScreenshotEllipseAnnotation(
+                id: annotation.id,
+                start: annotation.start,
+                end: point,
+                color: annotation.color,
+                lineWidth: annotation.lineWidth,
+                isFilled: annotation.isFilled
+            ))
+        case .line(let annotation):
+            self.draftOperation = .line(ScreenshotLineAnnotation(
                 id: annotation.id,
                 start: annotation.start,
                 end: point,
@@ -302,6 +408,14 @@ final class ScreenshotEditorViewModel: ObservableObject {
                 color: annotation.color,
                 lineWidth: annotation.lineWidth
             ))
+        case .crop(let annotation):
+            let updated = ScreenshotCropAnnotation(
+                id: annotation.id,
+                start: annotation.start,
+                end: point
+            )
+            pendingCrop = updated
+            self.draftOperation = .crop(updated)
         case .text, .sequence:
             return
         }
@@ -313,8 +427,20 @@ final class ScreenshotEditorViewModel: ObservableObject {
         // point must still land exactly under the pointer for pen and mosaic.
         updateInteraction(to: point, forceTerminalPoint: true)
         guard let operation = draftOperation else { return }
-        draftOperation = nil
 
+        if case .crop(let crop) = operation {
+            draftOperation = nil
+            if isMeaningful(operation) {
+                pendingCrop = crop
+                statusMessage = "已选裁剪区域 \(Int(crop.width.rounded())) × \(Int(crop.height.rounded())) px，点击确认应用"
+            } else {
+                pendingCrop = nil
+            }
+            refreshDeliveryState()
+            return
+        }
+
+        draftOperation = nil
         guard isMeaningful(operation) else {
             refreshDeliveryState()
             return
@@ -323,8 +449,38 @@ final class ScreenshotEditorViewModel: ObservableObject {
         rebuildPreview()
     }
 
+    @discardableResult
+    func applyPendingCrop() -> Bool {
+        guard let crop = pendingCrop,
+              isMeaningful(.crop(crop)) else {
+            pendingCrop = nil
+            return false
+        }
+        pendingCrop = nil
+        draftOperation = nil
+        history.commit(.crop(crop))
+        mosaicPreviewImage = nil
+        rebuildPreview()
+        zoomScale = nil
+        statusMessage = "已裁剪为 \(pixelWidth) × \(pixelHeight) px"
+        return true
+    }
+
+    @discardableResult
+    func cancelPendingCrop() -> Bool {
+        guard pendingCrop != nil else { return false }
+        pendingCrop = nil
+        if case .crop = draftOperation {
+            draftOperation = nil
+        }
+        statusMessage = nil
+        refreshDeliveryState()
+        return true
+    }
+
     func cancelInteraction() {
-        cancelTextEditing()
+        _ = cancelTextEditing()
+        _ = cancelPendingCrop()
         draftOperation = nil
         refreshDeliveryState()
     }
@@ -336,7 +492,28 @@ final class ScreenshotEditorViewModel: ObservableObject {
             draftOperation = nil
             refreshDeliveryState()
         }
+        if tool != .crop {
+            _ = cancelPendingCrop()
+        }
         selectedTool = tool
+    }
+
+    func zoomIn(from currentEffectiveScale: Double) {
+        let next = min(Self.maximumZoomScale, (currentEffectiveScale * 1.25 * 20).rounded() / 20)
+        zoomScale = max(Self.minimumZoomScale, next)
+    }
+
+    func zoomOut(from currentEffectiveScale: Double) {
+        let next = max(Self.minimumZoomScale, (currentEffectiveScale / 1.25 * 20).rounded() / 20)
+        zoomScale = min(Self.maximumZoomScale, next)
+    }
+
+    func resetZoomToFit() {
+        zoomScale = nil
+    }
+
+    func setActualSizeZoom() {
+        zoomScale = 1.0
     }
 
     func beginTextEditing(at point: ScreenshotEditPoint) {
@@ -363,7 +540,8 @@ final class ScreenshotEditorViewModel: ObservableObject {
             numberText: String(nextNumber),
             text: "",
             color: selectedColor,
-            fontSize: textFontSize
+            fontSize: textFontSize,
+            hasBackground: textHasBackground
         )
         rebuildActiveTextDraft()
         statusMessage = selectedTool == .sequence
@@ -449,32 +627,46 @@ final class ScreenshotEditorViewModel: ObservableObject {
 
     func undo() {
         if cancelTextEditing() { return }
+        if cancelPendingCrop() { return }
         draftOperation = nil
         guard history.undo() != nil else { return }
+        mosaicPreviewImage = nil
         rebuildPreview()
     }
 
     func redo() {
         guard activeTextEntry == nil else { return }
+        _ = cancelPendingCrop()
         draftOperation = nil
         guard history.redo() != nil else { return }
+        mosaicPreviewImage = nil
         rebuildPreview()
     }
 
     func clearAnnotations() {
         _ = cancelTextEditing()
+        _ = cancelPendingCrop()
         guard !history.operations.isEmpty else { return }
         draftOperation = nil
         history.reset()
+        mosaicPreviewImage = nil
         rebuildPreview()
         statusMessage = "已清空全部标注"
     }
 
     func chooseMosaicPixelSize(_ value: Double) {
         mosaicPixelSize = value
+        refreshMosaicPreviewIfActive()
+    }
+
+    private func refreshMosaicPreviewIfActive() {
         guard selectedTool == .mosaic || mosaicPreviewImage != nil else { return }
         do {
-            mosaicPreviewImage = try renderer.mosaicImage(pixelSize: value)
+            mosaicPreviewImage = try renderer.mosaicImage(
+                pixelSize: mosaicPixelSize,
+                style: mosaicStyle,
+                sourceImage: previewImage
+            )
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -482,6 +674,7 @@ final class ScreenshotEditorViewModel: ObservableObject {
 
     func copyToPasteboard() {
         _ = commitTextEditing()
+        _ = cancelPendingCrop()
         do {
             let data = try ScreenshotEditorRenderer.pngData(from: previewImage)
             let image = NSImage(
@@ -498,6 +691,7 @@ final class ScreenshotEditorViewModel: ObservableObject {
 
     func pinCurrentImage() {
         _ = commitTextEditing()
+        _ = cancelPendingCrop()
         draftOperation = nil
         refreshDeliveryState()
         guard let onPinImage else {
@@ -516,6 +710,7 @@ final class ScreenshotEditorViewModel: ObservableObject {
 
     func saveAsPNG() {
         _ = commitTextEditing()
+        _ = cancelPendingCrop()
         let panel = NSSavePanel()
         panel.title = "保存截图"
         panel.nameFieldLabel = "文件名："
@@ -539,6 +734,7 @@ final class ScreenshotEditorViewModel: ObservableObject {
 
     func addToShare() {
         _ = commitTextEditing()
+        _ = cancelPendingCrop()
         do {
             let data = try ScreenshotEditorRenderer.pngData(from: previewImage)
             try onSharePNG(data)
@@ -611,7 +807,10 @@ final class ScreenshotEditorViewModel: ObservableObject {
 
     private func rebuildPreview() {
         do {
-            previewImage = try renderer.render(operations: history.operations)
+            let rendered = try renderer.render(operations: history.operations)
+            previewImage = rendered
+            pixelWidth = rendered.width
+            pixelHeight = rendered.height
             publishHistoryState()
         } catch {
             statusMessage = "无法应用标注：\(error.localizedDescription)"
@@ -619,9 +818,17 @@ final class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func prepareMosaicPreviewIfNeeded() {
-        guard mosaicPreviewImage == nil else { return }
+        if let mosaicPreviewImage,
+           mosaicPreviewImage.width == previewImage.width,
+           mosaicPreviewImage.height == previewImage.height {
+            return
+        }
         do {
-            mosaicPreviewImage = try renderer.mosaicImage(pixelSize: mosaicPixelSize)
+            mosaicPreviewImage = try renderer.mosaicImage(
+                pixelSize: mosaicPixelSize,
+                style: mosaicStyle,
+                sourceImage: previewImage
+            )
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -643,6 +850,7 @@ final class ScreenshotEditorViewModel: ObservableObject {
     private func refreshDeliveryState() {
         hasDeliveredOutput = draftOperation == nil
             && activeTextEntry == nil
+            && pendingCrop == nil
             && deliveredOperations == history.operations
     }
 
@@ -664,11 +872,23 @@ final class ScreenshotEditorViewModel: ObservableObject {
         switch operation {
         case .freehand(let stroke):
             return !stroke.points.isEmpty
+        case .highlighter(let stroke):
+            return !stroke.points.isEmpty
         case .mosaic(let stroke):
             return !stroke.points.isEmpty
+        case .mosaicRect(let annotation):
+            return annotation.width >= 2 && annotation.height >= 2
         case .rectangle(let annotation):
             return abs(annotation.end.x - annotation.start.x) >= 1
                 || abs(annotation.end.y - annotation.start.y) >= 1
+        case .ellipse(let annotation):
+            return abs(annotation.end.x - annotation.start.x) >= 1
+                || abs(annotation.end.y - annotation.start.y) >= 1
+        case .line(let annotation):
+            return hypot(
+                annotation.end.x - annotation.start.x,
+                annotation.end.y - annotation.start.y
+            ) >= 1
         case .arrow(let annotation):
             return hypot(
                 annotation.end.x - annotation.start.x,
@@ -678,6 +898,8 @@ final class ScreenshotEditorViewModel: ObservableObject {
             return !annotation.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .sequence:
             return true
+        case .crop(let annotation):
+            return annotation.width >= 8 && annotation.height >= 8
         }
     }
 
@@ -685,6 +907,7 @@ final class ScreenshotEditorViewModel: ObservableObject {
         guard var entry = activeTextEntry else { return }
         entry.color = selectedColor
         entry.fontSize = textFontSize
+        entry.hasBackground = textHasBackground
         entry.origin = clampedTextOrigin(
             entry.requestedOrigin,
             kind: entry.kind,

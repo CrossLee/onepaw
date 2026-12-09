@@ -39,7 +39,42 @@ struct ScreenshotEditorCanvasInteractionRouter: Sendable {
                 let location,
                 let hasDraftOperation
             ),
+            .rectangle
+        ), (
+            .changed(
+                let startLocation,
+                let location,
+                let hasDraftOperation
+            ),
+            .ellipse
+        ), (
+            .changed(
+                let startLocation,
+                let location,
+                let hasDraftOperation
+            ),
+            .arrow
+        ), (
+            .changed(
+                let startLocation,
+                let location,
+                let hasDraftOperation
+            ),
+            .line
+        ), (
+            .changed(
+                let startLocation,
+                let location,
+                let hasDraftOperation
+            ),
             .pen
+        ), (
+            .changed(
+                let startLocation,
+                let location,
+                let hasDraftOperation
+            ),
+            .highlighter
         ), (
             .changed(
                 let startLocation,
@@ -53,14 +88,7 @@ struct ScreenshotEditorCanvasInteractionRouter: Sendable {
                 let location,
                 let hasDraftOperation
             ),
-            .rectangle
-        ), (
-            .changed(
-                let startLocation,
-                let location,
-                let hasDraftOperation
-            ),
-            .arrow
+            .crop
         ):
             let currentPoint = coordinateMapper.imagePoint(from: location)
             guard !hasDraftOperation else {
@@ -76,10 +104,14 @@ struct ScreenshotEditorCanvasInteractionRouter: Sendable {
         case (.changed, .text), (.changed, .sequence):
             return []
 
-        case (.ended(_, let location), .pen),
+        case (.ended(_, let location), .rectangle),
+             (.ended(_, let location), .ellipse),
+             (.ended(_, let location), .arrow),
+             (.ended(_, let location), .line),
+             (.ended(_, let location), .pen),
+             (.ended(_, let location), .highlighter),
              (.ended(_, let location), .mosaic),
-             (.ended(_, let location), .rectangle),
-             (.ended(_, let location), .arrow):
+             (.ended(_, let location), .crop):
             return [
                 .endInteraction(
                     at: coordinateMapper.imagePoint(from: location)
