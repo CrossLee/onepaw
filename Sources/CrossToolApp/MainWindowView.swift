@@ -245,8 +245,10 @@ struct MainWindowView: View {
                     .foregroundStyle(OnePaneTheme.ink1)
             }
             .padding(.leading, 18)
+            .background(MainWindowDragRegion())
 
-            Spacer(minLength: 10)
+            MainWindowDragRegion()
+                .frame(minWidth: 10, maxWidth: .infinity, minHeight: 30, maxHeight: 34)
 
             HStack(spacing: 4) {
                 ForEach(OnePaneMainTab.allCases) { tab in
@@ -272,7 +274,8 @@ struct MainWindowView: View {
                     .allowsHitTesting(false)
             }
 
-            Spacer(minLength: 10)
+            MainWindowDragRegion()
+                .frame(minWidth: 10, maxWidth: .infinity, minHeight: 30, maxHeight: 34)
 
             HStack(spacing: 8) {
                 Button {
@@ -357,6 +360,26 @@ struct MainWindowView: View {
         }
         .padding(.top, 2)
         .padding(.bottom, 10)
+    }
+}
+
+private struct MainWindowDragRegion: NSViewRepresentable {
+    func makeNSView(context: Context) -> MainWindowDragNSView {
+        MainWindowDragNSView()
+    }
+
+    func updateNSView(_ nsView: MainWindowDragNSView, context: Context) {}
+}
+
+private final class MainWindowDragNSView: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            window?.performZoom(nil)
+            return
+        }
+        window?.performDrag(with: event)
     }
 }
 

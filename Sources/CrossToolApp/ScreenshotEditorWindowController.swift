@@ -358,7 +358,7 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             metadata: imageMetadata,
             failureMessage: nil
         ))
-        let window = ScreenshotEditorWindow(contentViewController: hostingController)
+        hostingController.sizingOptions = []
         let activeScreen = NSScreen.main ?? NSScreen.screens.first
         let backingScale = max(1, activeScreen?.backingScaleFactor ?? 2)
         let visibleFrame = activeScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -367,13 +367,19 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             screenVisibleFrame: visibleFrame,
             backingScale: backingScale
         )
+        let window = ScreenshotEditorWindow(
+            contentRect: NSRect(origin: .zero, size: initialContentSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
         window.title = "编辑截图 — \(ApplicationBrand.displayName)"
-        window.setContentSize(initialContentSize)
-        window.minSize = NSSize(width: 880, height: 560)
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.titlebarAppearsTransparent = true
         window.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.075, blue: 0.065, alpha: 1.0)
         window.appearance = NSAppearance(named: .darkAqua)
+        window.contentViewController = hostingController
+        window.setContentSize(initialContentSize)
+        window.minSize = NSSize(width: 880, height: 560)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior = [.managed, .participatesInCycle, .fullScreenAuxiliary]
@@ -592,20 +598,24 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             }
         }
 
-        window.contentViewController = NSHostingController(
+        let editorController = NSHostingController(
             rootView: ScreenshotEditorView(model: model)
         )
+        editorController.sizingOptions = []
+        window.contentViewController = editorController
         pinButton.isEnabled = true
     }
 
     private func presentImageLoadFailure(_ error: Error) {
         imageLoadErrorMessage = error.localizedDescription
         pinButton.isEnabled = false
-        window?.contentViewController = NSHostingController(
+        let failureController = NSHostingController(
             rootView: ScreenshotEditorLoadingView(
                 metadata: imageMetadata,
                 failureMessage: error.localizedDescription
             )
         )
+        failureController.sizingOptions = []
+        window?.contentViewController = failureController
     }
 }

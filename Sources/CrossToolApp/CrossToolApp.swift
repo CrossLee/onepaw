@@ -199,17 +199,29 @@ final class MainWindowPresenter: NSObject, ObservableObject, NSWindowDelegate {
                 model.refreshScreenCapturePermission()
             }
         let hostingController = NSHostingController(rootView: rootView)
-        let window = OnePawMainWindow(contentViewController: hostingController)
+        // Own window sizing explicitly so SwiftUI safe-area or intrinsic-size
+        // recalculations when crossing between external and notch displays
+        // never shift or resize the window mid-drag.
+        hostingController.sizingOptions = []
+
+        let initialSize = NSSize(width: 980, height: 740)
+        let window = OnePawMainWindow(
+            contentRect: NSRect(origin: .zero, size: initialSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
         window.title = ApplicationBrand.displayName
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = false
         window.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.075, blue: 0.065, alpha: 1.0)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.setContentSize(NSSize(width: 980, height: 740))
+        window.contentViewController = hostingController
+        window.setContentSize(initialSize)
         window.contentMinSize = NSSize(width: 860, height: 640)
+        window.minSize = NSSize(width: 860, height: 640)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.tabbingMode = .disallowed
