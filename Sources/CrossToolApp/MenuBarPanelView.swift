@@ -46,6 +46,7 @@ enum MenuBarPanelLayout {
 
 struct MenuBarPanelView: View {
     @EnvironmentObject private var model: AppModel
+    var onDismissPanel: (() -> Void)? = nil
 
     var body: some View {
         MenuBarPanelContentView(
@@ -54,7 +55,8 @@ struct MenuBarPanelView: View {
             colorSampler: model.colorSampler,
             imageCompression: model.imageCompression,
             clipboardHistory: model.clipboardHistory,
-            scrollSettings: model.macScrollSettings
+            scrollSettings: model.macScrollSettings,
+            onDismissPanel: onDismissPanel
         )
     }
 }
@@ -72,6 +74,7 @@ private struct MenuBarPanelContentView: View {
     @ObservedObject var imageCompression: ImageCompressionFeatureModel
     @ObservedObject var clipboardHistory: ClipboardHistoryFeatureModel
     @ObservedObject var scrollSettings: MacScrollSettingsModel
+    var onDismissPanel: (() -> Void)? = nil
 
     @State private var showingImporter = false
     @State private var showingTextSheet = false
@@ -97,7 +100,7 @@ private struct MenuBarPanelContentView: View {
     }
 
     var body: some View {
-        WarmGlassSurface(cornerRadius: 16, showsBorder: false) {
+        WarmGlassSurface(cornerRadius: 16, showsBorder: true) {
             VStack(alignment: .leading, spacing: 10) {
                 heroHeader
 
@@ -160,6 +163,7 @@ private struct MenuBarPanelContentView: View {
                 }
                 Spacer()
                 Button {
+                    onDismissPanel?()
                     model.toggleFlashBar()
                 } label: {
                     HStack(spacing: 5) {
@@ -288,6 +292,7 @@ private struct MenuBarPanelContentView: View {
 
     private var screenshotTile: some View {
         Button {
+            onDismissPanel?()
             model.capture(.region)
         } label: {
             WarmBentoTile(
@@ -329,6 +334,7 @@ private struct MenuBarPanelContentView: View {
         .contextMenu {
             ForEach(ScreenshotMode.allCases) { mode in
                 Button(mode.title) {
+                    onDismissPanel?()
                     model.capture(mode)
                 }
             }
@@ -342,6 +348,7 @@ private struct MenuBarPanelContentView: View {
             } else if recording.isBusy {
                 model.cancelRecording()
             } else {
+                onDismissPanel?()
                 model.startRecording(.currentDisplay)
             }
         } label: {
@@ -386,6 +393,7 @@ private struct MenuBarPanelContentView: View {
         .contextMenu {
             ForEach(ScreenRecordingSource.allCases) { source in
                 Button(source.title) {
+                    onDismissPanel?()
                     model.startRecording(source)
                 }
             }
@@ -394,6 +402,7 @@ private struct MenuBarPanelContentView: View {
 
     private var compressionTile: some View {
         Button {
+            onDismissPanel?()
             model.presentImageCompression()
         } label: {
             WarmBentoTile(
@@ -448,6 +457,7 @@ private struct MenuBarPanelContentView: View {
         } ?? OnePaneTheme.gold
 
         return Button {
+            onDismissPanel?()
             model.sampleAndCopyColor()
         } label: {
             WarmBentoTile(
@@ -501,6 +511,7 @@ private struct MenuBarPanelContentView: View {
 
     private var lanTile: some View {
         Button {
+            onDismissPanel?()
             model.selectedDestination = .sharing
             model.presentMainWindow()
         } label: {
@@ -579,8 +590,10 @@ private struct MenuBarPanelContentView: View {
                 ) { chosen in
                     switch chosen {
                     case .translate:
+                        onDismissPanel?()
                         model.presentTextTranslation()
                     case .json:
+                        onDismissPanel?()
                         model.presentClipboardJSONFormatter()
                     case .scroll:
                         scrollSettings.setEnabled(!scrollSettings.isEnabled)
@@ -814,6 +827,7 @@ private struct MenuBarPanelContentView: View {
 
         case .openMainWindow:
             Button {
+                onDismissPanel?()
                 model.presentMainWindow()
             } label: {
                 Label("主窗口", systemImage: "macwindow")

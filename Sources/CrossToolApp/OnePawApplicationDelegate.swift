@@ -94,6 +94,9 @@ final class OnePawApplicationDelegate: NSObject, NSApplicationDelegate {
 
     private var pendingTerminationTask: Task<Void, Never>?
     private var silentServiceReopenGuard = SilentServiceReopenGuard()
+    private var appModel: AppModel?
+    private var mainWindowPresenter: MainWindowPresenter?
+    private var menuBarPanelController: MenuBarPanelController?
     private lazy var copyPathServiceProvider = CopyPathServiceProvider(
         outputPasteboard: .general,
         onServiceHandled: { [weak self] in
@@ -121,6 +124,16 @@ final class OnePawApplicationDelegate: NSObject, NSApplicationDelegate {
         NSApp.servicesProvider = copyPathServiceProvider
         registerEmbeddedCopyPathHelperIfPresent()
         NSUpdateDynamicServices()
+
+        let model = AppModel()
+        let presenter = MainWindowPresenter()
+        let menuBar = MenuBarPanelController(
+            model: model,
+            mainWindowPresenter: presenter
+        )
+        self.appModel = model
+        self.mainWindowPresenter = presenter
+        self.menuBarPanelController = menuBar
 
         if shouldPresentMainWindow,
            !silentServiceReopenGuard.shouldSuppressReopen(

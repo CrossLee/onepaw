@@ -5,21 +5,11 @@ import SwiftUI
 struct CrossToolApp: App {
     @NSApplicationDelegateAdaptor(OnePawApplicationDelegate.self)
     private var appDelegate
-    @StateObject private var model = AppModel()
-    @StateObject private var mainWindowPresenter = MainWindowPresenter()
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuBarPanelView()
-                .environmentObject(model)
-        } label: {
-            MenuBarStatusLabel(
-                model: model,
-                recording: model.screenRecording,
-                mainWindowPresenter: mainWindowPresenter
-            )
+        Settings {
+            EmptyView()
         }
-        .menuBarExtraStyle(.window)
     }
 }
 
@@ -82,67 +72,6 @@ enum MenuBarStatusState: Equatable {
     }
 }
 
-private struct MenuBarStatusLabel: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var recording: ScreenRecordingFeatureModel
-    let mainWindowPresenter: MainWindowPresenter
-    @State private var recordingPulseIsFilled = true
-
-    private var state: MenuBarStatusState {
-        MenuBarStatusState(
-            isRecording: recording.isRecording,
-            isServerRunning: model.isServerRunning
-        )
-    }
-
-    var body: some View {
-        MenuBarStatusGlyph(
-            state: state,
-            recordingPulseIsFilled: recordingPulseIsFilled
-        )
-            .accessibilityLabel(state.accessibilityLabel)
-            .help(state.accessibilityLabel)
-            .task(id: state) {
-                recordingPulseIsFilled = true
-                guard state == .recording else { return }
-
-                while !Task.isCancelled {
-                    do {
-                        try await Task.sleep(for: .milliseconds(600))
-                    } catch {
-                        return
-                    }
-                    guard !Task.isCancelled else { return }
-                    recordingPulseIsFilled.toggle()
-                }
-            }
-            .onAppear {
-                openMainWindowIfNeeded(for: model.mainWindowOpenRequestID)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                model.macScrollSettings.refresh()
-            }
-            .onReceive(
-                NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
-                    .receive(on: RunLoop.main)
-            ) { _ in
-                model.macScrollSettings.restartAfterWake()
-            }
-            .onChange(of: model.mainWindowOpenRequestID) { _, requestID in
-                openMainWindowIfNeeded(for: requestID)
-            }
-            .onChange(of: model.mainWindowDismissRequestID) { _, requestID in
-                guard requestID > 0 else { return }
-                mainWindowPresenter.dismiss()
-            }
-    }
-
-    private func openMainWindowIfNeeded(for requestID: Int) {
-        guard model.claimMainWindowOpenRequest(requestID) else { return }
-        mainWindowPresenter.present(model: model)
-    }
-}
-
 enum MenuBarStatusIconRenderer {
     /// Signature 一镜 (OnePane) "方镜斜光" 18pt monochrome template icon for the macOS menu bar.
     static let paneTemplateImage: NSImage = makePaneTemplateImage()
@@ -178,50 +107,6 @@ enum MenuBarStatusIconRenderer {
         }
         image.isTemplate = true
         return image
-    }
-}
-
-private struct MenuBarStatusGlyph: View {
-    let state: MenuBarStatusState
-    let recordingPulseIsFilled: Bool
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            if state.usesCustomPaneGlyph {
-                Image(nsImage: MenuBarStatusIconRenderer.paneTemplateImage)
-                    .renderingMode(.template)
-                    .frame(width: 18, height: 18)
-            } else {
-                Image(
-                    systemName: state.systemImageName(
-                        recordingPulseIsFilled: recordingPulseIsFilled
-                    )
-                )
-                .font(.system(size: 15, weight: .semibold))
-                .symbolRenderingMode(.monochrome)
-                .frame(width: 17, height: 17)
-            }
-
-            if let badge = state.badge {
-                MenuBarStatusBadgeGlyph(badge: badge)
-                    .frame(width: 5, height: 5)
-                    .offset(x: 0.75, y: -0.25)
-            }
-        }
-        .frame(width: 19, height: 18)
-    }
-}
-
-private struct MenuBarStatusBadgeGlyph: View {
-    let badge: MenuBarStatusBadge
-
-    @ViewBuilder
-    var body: some View {
-        switch badge {
-        case .sharing:
-            Circle()
-                .fill(Color.green)
-        }
     }
 }
 

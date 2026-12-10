@@ -50,6 +50,7 @@ enum OnePaneTheme {
 struct WarmVisualEffectView: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .hudWindow
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+    var cornerRadius: CGFloat = 0
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -57,6 +58,7 @@ struct WarmVisualEffectView: NSViewRepresentable {
         view.blendingMode = blendingMode
         view.state = .active
         view.appearance = NSAppearance(named: .darkAqua)
+        applyCornerMask(to: view)
         return view
     }
 
@@ -70,6 +72,41 @@ struct WarmVisualEffectView: NSViewRepresentable {
         if nsView.state != .active {
             nsView.state = .active
         }
+        applyCornerMask(to: nsView)
+    }
+
+    private func applyCornerMask(to view: NSVisualEffectView) {
+        if cornerRadius > 0 {
+            view.wantsLayer = true
+            view.layer?.backgroundColor = NSColor.clear.cgColor
+            view.layer?.cornerRadius = cornerRadius
+            view.layer?.cornerCurve = .continuous
+            view.layer?.masksToBounds = true
+            view.maskImage = Self.makeRoundedMaskImage(cornerRadius: cornerRadius)
+        } else {
+            view.maskImage = nil
+            view.layer?.cornerRadius = 0
+            view.layer?.masksToBounds = false
+        }
+    }
+
+    private static func makeRoundedMaskImage(cornerRadius: CGFloat) -> NSImage {
+        let radius = max(1, cornerRadius)
+        let edgeLength = radius * 2 + 2
+        let size = NSSize(width: edgeLength, height: edgeLength)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(
+            top: radius,
+            left: radius,
+            bottom: radius,
+            right: radius
+        )
+        image.resizingMode = .stretch
+        return image
     }
 }
 
@@ -116,7 +153,7 @@ struct WarmGlassSurface<Content: View>: View {
 
     var body: some View {
         ZStack {
-            WarmVisualEffectView()
+            WarmVisualEffectView(cornerRadius: cornerRadius)
             OnePaneTheme.shellGradient
             RadialGradient(
                 colors: [
