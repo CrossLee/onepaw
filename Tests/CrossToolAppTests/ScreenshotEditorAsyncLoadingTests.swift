@@ -54,7 +54,7 @@ struct ScreenshotEditorAsyncLoadingTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Resources/Brand/OnePaw-AppIcon.png")
+            .appendingPathComponent("Resources/Brand/OnePane-AppIcon.png")
     }
 
     private func waitUntilLoaderStarts(
