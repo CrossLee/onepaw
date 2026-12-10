@@ -35,10 +35,13 @@ struct ScreenshotEditorAsyncLoadingTests {
 
         _ = controller.show()
         let started = await waitUntilLoaderStarts(loader)
+        let frameBeforeLoad = window.frame
 
         #expect(started.callCount == 1)
         #expect(started.receivedURL == sourceURL)
         #expect(window.isVisible)
+        #expect(frameBeforeLoad.width >= 880)
+        #expect(frameBeforeLoad.height >= 560)
         #expect(!controller.isEditorReady)
         #expect(controller.imageLoadErrorMessage == nil)
 
@@ -47,6 +50,10 @@ struct ScreenshotEditorAsyncLoadingTests {
 
         #expect(controller.isEditorReady)
         #expect(controller.imageLoadErrorMessage == nil)
+        #expect(window.isVisible)
+        #expect(window.frame == frameBeforeLoad)
+        #expect(window.frame.width >= 880)
+        #expect(window.frame.height >= 560)
     }
 
     private static var fixtureURL: URL {

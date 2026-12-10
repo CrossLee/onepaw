@@ -603,7 +603,7 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             rootView: ScreenshotEditorView(model: model)
         )
         editorController.sizingOptions = []
-        window.contentViewController = editorController
+        replaceContentViewController(editorController, in: window)
         pinButton.isEnabled = true
     }
 
@@ -617,6 +617,26 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             )
         )
         failureController.sizingOptions = []
-        window?.contentViewController = failureController
+        if let window {
+            replaceContentViewController(failureController, in: window)
+        }
+    }
+
+    private func replaceContentViewController(
+        _ controller: NSViewController,
+        in window: NSWindow
+    ) {
+        // With `sizingOptions = []`, a freshly created NSHostingController starts
+        // with a 1x1 view frame; without sizing its view and restoring the window
+        // frame, AppKit's `_contentViewControllerChanged` shrinks the window to 1x28.
+        let preservedFrame = window.frame
+        let contentSize = window.contentLayoutRect.size
+        if contentSize.width > 1, contentSize.height > 1 {
+            controller.view.frame = NSRect(origin: .zero, size: contentSize)
+        }
+        window.contentViewController = controller
+        if window.frame != preservedFrame {
+            window.setFrame(preservedFrame, display: true)
+        }
     }
 }
