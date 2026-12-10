@@ -298,6 +298,27 @@ struct ApplicationBundleConfigurationTests {
         #expect(windowItems.contains { $0.keyEquivalent == "w" })
     }
 
+    @MainActor
+    @Test("OnePawMainWindow keeps cursor alignment across shorter secondary displays without yanking window bottom upward")
+    func mainWindowConstrainFrameDoesNotYankAcrossShorterSecondaryDisplay() {
+        let secondaryVisible = NSRect(x: 2560, y: 323, width: 1728, height: 1084)
+        let draggedFrame = NSRect(x: 2700, y: 200, width: 980, height: 740)
+
+        let constrained = OnePawMainWindow.constrainedFrame(
+            draggedFrame,
+            visibleFrame: secondaryVisible
+        )
+        #expect(constrained == draggedFrame)
+
+        // Still prevents the titlebar from hiding under the menu bar.
+        let aboveMenuBar = NSRect(x: 2700, y: 800, width: 980, height: 740)
+        let clampedTop = OnePawMainWindow.constrainedFrame(
+            aboveMenuBar,
+            visibleFrame: secondaryVisible
+        )
+        #expect(clampedTop.maxY == secondaryVisible.maxY)
+    }
+
     private func sourceInfoPlist() throws -> [String: Any] {
         try loadResourcePlist(named: "Info.plist")
     }

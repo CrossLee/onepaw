@@ -243,12 +243,12 @@ struct MainWindowView: View {
                 Text(ApplicationBrand.displayName)
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(OnePaneTheme.ink1)
+                    .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.leading, 18)
-            .background(MainWindowDragRegion())
 
-            MainWindowDragRegion()
-                .frame(minWidth: 10, maxWidth: .infinity, minHeight: 30, maxHeight: 34)
+            Spacer(minLength: 10)
 
             HStack(spacing: 4) {
                 ForEach(OnePaneMainTab.allCases) { tab in
@@ -263,6 +263,7 @@ struct MainWindowView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(3)
             .background(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -274,8 +275,7 @@ struct MainWindowView: View {
                     .allowsHitTesting(false)
             }
 
-            MainWindowDragRegion()
-                .frame(minWidth: 10, maxWidth: .infinity, minHeight: 30, maxHeight: 34)
+            Spacer(minLength: 10)
 
             HStack(spacing: 8) {
                 Button {
@@ -288,7 +288,9 @@ struct MainWindowView: View {
                         Text(model.compactShortcutLabel(for: .toggleFlashBar) ?? "⌥ Space")
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(OnePaneTheme.ink2)
+                            .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
@@ -315,7 +317,9 @@ struct MainWindowView: View {
                         Text(model.isServerRunning ? ":\(String(model.port))" : "未共享")
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(model.isServerRunning ? OnePaneTheme.ink1 : OnePaneTheme.ink3)
+                            .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
@@ -333,6 +337,7 @@ struct MainWindowView: View {
                 .help(model.isServerRunning ? "点击停止局域网快传" : "点击开启局域网快传")
 
                 MemoryFootprintBadge()
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Button {
                     showingSettingsSheet = true
@@ -356,10 +361,12 @@ struct MainWindowView: View {
                 .keyboardShortcut(",", modifiers: .command)
                 .help("设置 (⌘,)")
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.trailing, 18)
         }
         .padding(.top, 2)
         .padding(.bottom, 10)
+        .background(MainWindowDragRegion())
     }
 }
 
@@ -416,7 +423,9 @@ private struct TopNavTabButton: View {
                     .font(.system(size: 12, weight: .medium))
                 Text(title)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(isSelected ? Color.white : (isHovering ? OnePaneTheme.ink1 : OnePaneTheme.ink2))
             .padding(.horizontal, 16)
             .padding(.vertical, 8)

@@ -109,6 +109,34 @@ enum MenuBarStatusIconRenderer {
 
 @MainActor
 final class OnePawMainWindow: NSWindow {
+    static let minimumVisibleTitlebarHeight: CGFloat = 44
+
+    /// Keeps the titlebar reachable below the menu bar and above the bottom
+    /// edge of the target screen without forcing the entire 740pt window height
+    /// upward when crossing between displays of different vertical bounds
+    /// (which would otherwise yank the window away from the drag cursor).
+    static func constrainedFrame(
+        _ frameRect: NSRect,
+        visibleFrame: NSRect
+    ) -> NSRect {
+        var result = frameRect
+        let minTopY = visibleFrame.minY + minimumVisibleTitlebarHeight
+        let maxTopY = visibleFrame.maxY
+        if result.maxY > maxTopY {
+            result.origin.y = maxTopY - result.height
+        } else if result.maxY < minTopY {
+            result.origin.y = minTopY - result.height
+        }
+        return result
+    }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        guard let targetScreen = screen ?? self.screen ?? NSScreen.main else {
+            return super.constrainFrameRect(frameRect, to: screen)
+        }
+        return Self.constrainedFrame(frameRect, visibleFrame: targetScreen.visibleFrame)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         guard attachedSheet == nil else {
             super.cancelOperation(sender)
