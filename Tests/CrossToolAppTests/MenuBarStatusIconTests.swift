@@ -33,6 +33,17 @@ struct MenuBarStatusIconTests {
         #expect(!image.representations.isEmpty)
     }
 
+    @Test("Recording menu bar icon renders two non-template 18pt red pulse frames")
+    func recordingPulseImagesAreColorNonTemplate() {
+        let filled = MenuBarStatusIconRenderer.recordingImage(filled: true)
+        let hollow = MenuBarStatusIconRenderer.recordingImage(filled: false)
+        #expect(!filled.isTemplate)
+        #expect(!hollow.isTemplate)
+        #expect(filled.size == NSSize(width: 18, height: 18))
+        #expect(hollow.size == NSSize(width: 18, height: 18))
+        #expect(filled !== hollow)
+    }
+
     @Test("Only sharing needs a badge because recording owns the main glyph")
     func statusBadges() {
         #expect(MenuBarStatusState.idle.badge == nil)

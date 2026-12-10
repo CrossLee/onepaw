@@ -236,16 +236,9 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
             image.isTemplate = true
             button.image = image
         } else {
-            let symbolName = state.systemImageName(
-                recordingPulseIsFilled: recordingPulseIsFilled
+            button.image = MenuBarStatusIconRenderer.recordingImage(
+                filled: recordingPulseIsFilled
             )
-            let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
-            let image = NSImage(
-                systemSymbolName: symbolName,
-                accessibilityDescription: state.accessibilityLabel
-            )?.withSymbolConfiguration(config)
-            image?.isTemplate = true
-            button.image = image
         }
 
         button.toolTip = state.accessibilityLabel
