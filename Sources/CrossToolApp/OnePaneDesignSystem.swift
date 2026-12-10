@@ -78,16 +78,36 @@ struct WarmVisualEffectView: NSViewRepresentable {
     private func applyCornerMask(to view: NSVisualEffectView) {
         if cornerRadius > 0 {
             view.wantsLayer = true
-            view.layer?.backgroundColor = NSColor.clear.cgColor
-            view.layer?.cornerRadius = cornerRadius
-            view.layer?.cornerCurve = .continuous
-            view.layer?.masksToBounds = true
-            view.maskImage = Self.makeRoundedMaskImage(cornerRadius: cornerRadius)
-        } else {
+            if view.layer?.backgroundColor != NSColor.clear.cgColor {
+                view.layer?.backgroundColor = NSColor.clear.cgColor
+            }
+            if view.layer?.cornerRadius != cornerRadius {
+                view.layer?.cornerRadius = cornerRadius
+                view.layer?.cornerCurve = .continuous
+                view.layer?.masksToBounds = true
+                view.maskImage = Self.cachedRoundedMaskImage(cornerRadius: cornerRadius)
+            } else if view.maskImage == nil {
+                view.maskImage = Self.cachedRoundedMaskImage(cornerRadius: cornerRadius)
+            }
+        } else if view.maskImage != nil || view.layer?.cornerRadius != 0 {
             view.maskImage = nil
             view.layer?.cornerRadius = 0
             view.layer?.masksToBounds = false
         }
+    }
+
+    @MainActor
+    private static var maskImageCache: [CGFloat: NSImage] = [:]
+
+    @MainActor
+    private static func cachedRoundedMaskImage(cornerRadius: CGFloat) -> NSImage {
+        let key = round(cornerRadius * 2) / 2
+        if let cached = maskImageCache[key] {
+            return cached
+        }
+        let image = makeRoundedMaskImage(cornerRadius: key)
+        maskImageCache[key] = image
+        return image
     }
 
     private static func makeRoundedMaskImage(cornerRadius: CGFloat) -> NSImage {

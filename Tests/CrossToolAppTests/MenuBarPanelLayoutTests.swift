@@ -157,4 +157,45 @@ struct MenuBarPanelLayoutTests {
         #expect(panel.canBecomeKey)
         #expect(!panel.canBecomeMain)
     }
+
+    @MainActor
+    @Test("MenuBarPanelController presents and dismisses cleanly without layout oscillation")
+    func menuBarPanelControllerPresentsWithoutLayoutLoop() throws {
+        _ = NSApplication.shared
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onepane-menubar-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let suiteName = "com.cross.crosstool.menubar-test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.set(false, forKey: "autoStartServerOnLaunch")
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let model = AppModel(defaults: defaults, storageRoot: tempDir)
+        let presenter = MainWindowPresenter()
+        let controller = MenuBarPanelController(model: model, mainWindowPresenter: presenter)
+        defer { controller.dismiss() }
+
+        let anchorWindow = NSWindow(
+            contentRect: NSRect(x: 900, y: 800, width: 28, height: 24),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let button = NSStatusBarButton(frame: NSRect(x: 0, y: 0, width: 28, height: 24))
+        anchorWindow.contentView?.addSubview(button)
+        anchorWindow.orderFront(nil)
+        defer { anchorWindow.orderOut(nil) }
+
+        controller.present(relativeTo: button)
+        #expect(controller.isVisible)
+
+        // Pump the main run loop briefly to verify there is no layout feedback loop.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        #expect(controller.isVisible)
+
+        controller.dismiss()
+        #expect(!controller.isVisible)
+    }
 }

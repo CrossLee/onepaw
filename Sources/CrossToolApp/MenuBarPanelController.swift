@@ -27,7 +27,7 @@ enum MenuBarPanelPlacement {
 
         let topAnchorY = min(anchorFrame.minY, screenVisibleFrame.maxY) - topGap
         let minY = screenVisibleFrame.minY + edgeMargin
-        let maxY = max(minY, screenVisibleFrame.maxY - height - edgeMargin)
+        let maxY = max(minY, screenVisibleFrame.maxY - height - topGap)
         let desiredY = topAnchorY - height
         let originY = min(max(desiredY, minY), maxY)
 
@@ -118,9 +118,10 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
     private var recordingPulseIsFilled = true
     private var localMouseMonitor: Any?
     private var globalMouseMonitor: Any?
-    private var frameObserver: NSObjectProtocol?
     private var sheetObserver: NSObjectProtocol?
     private var appDeactivateObserver: NSObjectProtocol?
+    private var isRepositioningPanel = false
+    private var lastAppliedPanelSize: NSSize?
 
     var isVisible: Bool {
         panel?.isVisible == true
@@ -267,6 +268,7 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.updateStatusButtonAppearance()
+                self?.schedulePanelResizeIfVisible()
             }
             .store(in: &cancellables)
 
@@ -274,6 +276,16 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.updateStatusButtonAppearance()
+                self?.schedulePanelResizeIfVisible()
+            }
+            .store(in: &cancellables)
+
+        model.$publicItems
+            .map(\.count)
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.schedulePanelResizeIfVisible()
             }
             .store(in: &cancellables)
 
@@ -351,7 +363,9 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
             .preferredColorScheme(.dark)
         )
         let hosting = NSHostingController(rootView: rootView)
-        hosting.sizingOptions = [.preferredContentSize]
+        // Own panel sizing explicitly so AppKit preferredContentSize updates
+        // never fight `panel.setFrame` in a layout feedback loop.
+        hosting.sizingOptions = []
         configureClearRoundedHostView(hosting.view)
 
         let maxAllowedHeight = max(240, visibleFrame.height - MenuBarPanelPlacement.defaultEdgeMargin * 2 - MenuBarPanelPlacement.defaultTopGap)
@@ -381,6 +395,7 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
 
         self.hostingController = hosting
         self.panel = dropdown
+        self.lastAppliedPanelSize = panelSize
 
         dropdown.orderFrontRegardless()
         dropdown.makeKey()
@@ -388,7 +403,7 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
             guard let self, self.isVisible else { return }
             button?.highlight(true)
         }
-        installObservers(for: dropdown, hostView: hosting.view)
+        installObservers(for: dropdown)
     }
 
     func dismiss() {
@@ -405,19 +420,32 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
         hostingController = nil
         activeAnchorFrame = nil
         activeScreenVisibleFrame = nil
+        lastAppliedPanelSize = nil
 
         restoreSuppressedBackgroundMainWindows()
     }
 
     // MARK: - Dynamic Resize & Sheet Safety
 
+    private func schedulePanelResizeIfVisible() {
+        guard isVisible else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.repositionPanelForUpdatedContentSize()
+        }
+    }
+
     private func repositionPanelForUpdatedContentSize() {
-        guard let panel,
+        guard !isRepositioningPanel,
+              let panel,
+              panel.isVisible,
               let hostingController,
               let anchorFrame = activeAnchorFrame,
               let visibleFrame = activeScreenVisibleFrame else {
             return
         }
+        isRepositioningPanel = true
+        defer { isRepositioningPanel = false }
+
         let maxAllowedHeight = max(
             240,
             visibleFrame.height - MenuBarPanelPlacement.defaultEdgeMargin * 2 - MenuBarPanelPlacement.defaultTopGap
@@ -429,19 +457,20 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
             width: Self.panelWidth,
             height: min(maxAllowedHeight, max(160, ceil(measured.height)))
         )
+        if let lastAppliedPanelSize,
+           abs(lastAppliedPanelSize.width - nextSize.width) <= 1,
+           abs(lastAppliedPanelSize.height - nextSize.height) <= 1
+        {
+            return
+        }
         let nextFrame = MenuBarPanelPlacement.panelFrame(
             anchorFrame: anchorFrame,
             panelSize: nextSize,
             screenVisibleFrame: visibleFrame
         )
-        if abs(panel.frame.width - nextFrame.width) > 0.5
-            || abs(panel.frame.height - nextFrame.height) > 0.5
-            || abs(panel.frame.origin.x - nextFrame.origin.x) > 0.5
-            || abs(panel.frame.origin.y - nextFrame.origin.y) > 0.5
-        {
-            panel.setFrame(nextFrame, display: true)
-            panel.invalidateShadow()
-        }
+        lastAppliedPanelSize = nextSize
+        panel.setFrame(nextFrame, display: true)
+        panel.invalidateShadow()
     }
 
     private func configureClearRoundedHostView(_ view: NSView) {
@@ -472,19 +501,8 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
         return false
     }
 
-    private func installObservers(for panel: MenuBarDropdownPanel, hostView: NSView) {
+    private func installObservers(for panel: MenuBarDropdownPanel) {
         removeObservers()
-
-        hostView.postsFrameChangedNotifications = true
-        frameObserver = NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification,
-            object: hostView,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.repositionPanelForUpdatedContentSize()
-            }
-        }
 
         // If a SwiftUI sheet (e.g. ShareTextSheet) attaches while OnePane is
         // inactive, suppress any background OnePawMainWindow before activating
@@ -551,10 +569,6 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
         if let globalMouseMonitor {
             NSEvent.removeMonitor(globalMouseMonitor)
             self.globalMouseMonitor = nil
-        }
-        if let frameObserver {
-            NotificationCenter.default.removeObserver(frameObserver)
-            self.frameObserver = nil
         }
         if let sheetObserver {
             NotificationCenter.default.removeObserver(sheetObserver)
