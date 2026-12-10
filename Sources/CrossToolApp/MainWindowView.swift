@@ -364,7 +364,7 @@ struct MainWindowView: View {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.trailing, 18)
         }
-        .padding(.top, 2)
+        .padding(.top, 10)
         .padding(.bottom, 10)
         .background(MainWindowDragRegion())
     }

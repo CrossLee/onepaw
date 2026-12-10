@@ -319,6 +319,15 @@ struct ApplicationBundleConfigurationTests {
         #expect(clampedTop.maxY == secondaryVisible.maxY)
     }
 
+    @MainActor
+    @Test("OnePawMainWindow avoids transparent titlebar and fullSizeContentView to prevent cross-display drag jumps")
+    func mainWindowAvoidsTransparentTitlebarDragJumpTrigger() {
+        #expect(!OnePawMainWindow.prefersTransparentTitlebar)
+        #expect(!OnePawMainWindow.preferredStyleMask.contains(.fullSizeContentView))
+        #expect(OnePawMainWindow.preferredStyleMask.contains(.titled))
+        #expect(OnePawMainWindow.preferredStyleMask.contains(.resizable))
+    }
+
     private func sourceInfoPlist() throws -> [String: Any] {
         try loadResourcePlist(named: "Info.plist")
     }

@@ -111,6 +111,21 @@ enum MenuBarStatusIconRenderer {
 final class OnePawMainWindow: NSWindow {
     static let minimumVisibleTitlebarHeight: CGFloat = 44
 
+    /// Standard titled window mask without `.fullSizeContentView`.
+    static let preferredStyleMask: NSWindow.StyleMask = [
+        .titled,
+        .closable,
+        .miniaturizable,
+        .resizable,
+    ]
+
+    /// Must stay `false`: on multi-display macOS setups mixing scaled HiDPI
+    /// external displays with built-in Retina displays, setting
+    /// `titlebarAppearsTransparent = true` triggers an AppKit/WindowServer
+    /// drag-coordinate jump (+200pt to +1300pt) the instant the window crosses
+    /// display boundaries ("Warning: Window move completed without beginning").
+    static let prefersTransparentTitlebar = false
+
     /// Keeps the titlebar reachable below the menu bar and above the bottom
     /// edge of the target screen without forcing the entire 740pt window height
     /// upward when crossing between displays of different vertical bounds
@@ -232,15 +247,15 @@ final class MainWindowPresenter: NSObject, ObservableObject, NSWindowDelegate {
         // never shift or resize the window mid-drag.
         hostingController.sizingOptions = []
 
-        let initialSize = NSSize(width: 980, height: 740)
+        let initialSize = NSSize(width: 980, height: 712)
         let window = OnePawMainWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: OnePawMainWindow.preferredStyleMask,
             backing: .buffered,
             defer: false
         )
         window.title = ApplicationBrand.displayName
-        window.titlebarAppearsTransparent = true
+        window.titlebarAppearsTransparent = OnePawMainWindow.prefersTransparentTitlebar
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = false
@@ -248,7 +263,7 @@ final class MainWindowPresenter: NSObject, ObservableObject, NSWindowDelegate {
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentViewController = hostingController
         window.setContentSize(initialSize)
-        window.contentMinSize = NSSize(width: 860, height: 640)
+        window.contentMinSize = NSSize(width: 860, height: 612)
         window.minSize = NSSize(width: 860, height: 640)
         window.isReleasedWhenClosed = false
         window.isRestorable = false

@@ -25,7 +25,7 @@
 
 | 平台 | 最新版本 | 安装包 | 状态 |
 | :--- | :--- | :--- | :--- |
-| **macOS 14+** · Apple Silicon / Intel | [v2.0.17](https://github.com/CrossLee/OnePane/releases/tag/v2.0.17) | **[下载 DMG](https://github.com/CrossLee/OnePane/releases/download/v2.0.17/OnePane-2.0.17-macos-universal2.dmg)** · [PKG](https://github.com/CrossLee/OnePane/releases/download/v2.0.17/OnePane-2.0.17-macos-universal2.pkg) · [ZIP](https://github.com/CrossLee/OnePane/releases/download/v2.0.17/OnePane-2.0.17-macos-universal2.zip) | Developer ID 签名 · Apple 公证 |
+| **macOS 14+** · Apple Silicon / Intel | [v2.0.18](https://github.com/CrossLee/OnePane/releases/tag/v2.0.18) | **[下载 DMG](https://github.com/CrossLee/OnePane/releases/download/v2.0.18/OnePane-2.0.18-macos-universal2.dmg)** · [PKG](https://github.com/CrossLee/OnePane/releases/download/v2.0.18/OnePane-2.0.18-macos-universal2.pkg) · [ZIP](https://github.com/CrossLee/OnePane/releases/download/v2.0.18/OnePane-2.0.18-macos-universal2.zip) | Developer ID 签名 · Apple 公证 |
 | **Windows 11** | — | — | **开发中** |
 
 > 提示：GitHub Release 页面中的 `Source code` 是源码压缩包，不是安装包。macOS 正式安装包为 Universal 2 通用二进制，原生支持 Apple Silicon 与 Intel，无需 Rosetta。

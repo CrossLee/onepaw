@@ -374,7 +374,8 @@ final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelega
             defer: false
         )
         window.title = "编辑截图 — \(ApplicationBrand.displayName)"
-        window.titlebarAppearsTransparent = true
+        window.titlebarAppearsTransparent = OnePawMainWindow.prefersTransparentTitlebar
+        window.titlebarSeparatorStyle = .none
         window.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.075, blue: 0.065, alpha: 1.0)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentViewController = hostingController
