@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 
 @main
-struct CrossToolApp: App {
-    @NSApplicationDelegateAdaptor(OnePawApplicationDelegate.self)
-    private var appDelegate
-
-    var body: some Scene {
-        Settings {
-            EmptyView()
+@MainActor
+enum CrossToolApp {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = OnePawApplicationDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) {
+            app.run()
         }
     }
 }

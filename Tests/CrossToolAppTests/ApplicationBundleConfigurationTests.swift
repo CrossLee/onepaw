@@ -277,6 +277,27 @@ struct ApplicationBundleConfigurationTests {
         #expect(window.isVisible)
     }
 
+    @MainActor
+    @Test("AppKit main menu provides Settings, Edit, and Window shortcuts without a SwiftUI Settings scene")
+    func mainMenuProvidesStandardShortcuts() throws {
+        let delegate = OnePawApplicationDelegate()
+        let mainMenu = delegate.makeMainMenu()
+        #expect(mainMenu.items.count == 3)
+
+        let appItems = try #require(mainMenu.items[0].submenu?.items)
+        #expect(appItems.contains { $0.keyEquivalent == "," })
+        #expect(appItems.contains { $0.keyEquivalent == "q" })
+
+        let editItems = try #require(mainMenu.items[1].submenu?.items)
+        #expect(editItems.contains { $0.keyEquivalent == "c" })
+        #expect(editItems.contains { $0.keyEquivalent == "v" })
+        #expect(editItems.contains { $0.keyEquivalent == "a" })
+        #expect(editItems.contains { $0.keyEquivalent == "z" })
+
+        let windowItems = try #require(mainMenu.items[2].submenu?.items)
+        #expect(windowItems.contains { $0.keyEquivalent == "w" })
+    }
+
     private func sourceInfoPlist() throws -> [String: Any] {
         try loadResourcePlist(named: "Info.plist")
     }
