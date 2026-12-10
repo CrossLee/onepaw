@@ -172,39 +172,41 @@ struct WarmGlassSurface<Content: View>: View {
     }
 
     var body: some View {
-        ZStack {
-            WarmVisualEffectView(cornerRadius: cornerRadius)
-            OnePaneTheme.shellGradient
-            RadialGradient(
-                colors: [
-                    OnePaneTheme.gold.opacity(0.14),
-                    Color.clear,
-                ],
-                center: UnitPoint(x: 0.25, y: 0.0),
-                startRadius: 10,
-                endRadius: 340
-            )
-            content
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .overlay {
-            if showsBorder {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 1.0, green: 0.96, blue: 0.87).opacity(0.18),
-                                OnePaneTheme.tileBorder,
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
+        content
+            .background {
+                ZStack {
+                    WarmVisualEffectView(cornerRadius: cornerRadius)
+                    OnePaneTheme.shellGradient
+                    RadialGradient(
+                        colors: [
+                            OnePaneTheme.gold.opacity(0.14),
+                            Color.clear,
+                        ],
+                        center: UnitPoint(x: 0.25, y: 0.0),
+                        startRadius: 10,
+                        endRadius: 340
                     )
-                    .allowsHitTesting(false)
+                }
             }
-        }
-        .preferredColorScheme(.dark)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay {
+                if showsBorder {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 1.0, green: 0.96, blue: 0.87).opacity(0.18),
+                                    OnePaneTheme.tileBorder,
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 1
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
+            .preferredColorScheme(.dark)
     }
 }
 

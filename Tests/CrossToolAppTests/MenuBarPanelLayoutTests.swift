@@ -190,6 +190,9 @@ struct MenuBarPanelLayoutTests {
 
         controller.present(relativeTo: button)
         #expect(controller.isVisible)
+        let frame = try #require(controller.currentPanelFrame)
+        #expect(frame.width == MenuBarPanelController.panelWidth)
+        #expect(frame.height >= 420 && frame.height <= 760)
 
         // Pump the main run loop briefly to verify there is no layout feedback loop.
         RunLoop.main.run(until: Date().addingTimeInterval(0.25))
@@ -197,5 +200,17 @@ struct MenuBarPanelLayoutTests {
 
         controller.dismiss()
         #expect(!controller.isVisible)
+    }
+
+    @Test("MenuBarToggleGate prevents immediate reopen when resign-key closes on second icon click")
+    func menuBarToggleGatePreventsDoubleTriggerReopen() {
+        var gate = MenuBarToggleGate(debounceInterval: 0.25)
+        #expect(gate.shouldOpenOnStatusClick(isVisible: false, at: 10.0))
+        #expect(!gate.shouldOpenOnStatusClick(isVisible: true, at: 10.0))
+
+        gate.suppressReopen(at: 10.0)
+        #expect(!gate.shouldOpenOnStatusClick(isVisible: false, at: 10.05))
+        #expect(!gate.shouldOpenOnStatusClick(isVisible: false, at: 10.20))
+        #expect(gate.shouldOpenOnStatusClick(isVisible: false, at: 10.30))
     }
 }

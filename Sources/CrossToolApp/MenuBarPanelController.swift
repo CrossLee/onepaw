@@ -81,6 +81,24 @@ enum MenuBarPanelPlacement {
     }
 }
 
+struct MenuBarToggleGate {
+    private(set) var suppressedReopenUntilUptime: TimeInterval = 0
+    let debounceInterval: TimeInterval
+
+    init(debounceInterval: TimeInterval = 0.25) {
+        self.debounceInterval = debounceInterval
+    }
+
+    mutating func suppressReopen(at uptime: TimeInterval) {
+        suppressedReopenUntilUptime = uptime + debounceInterval
+    }
+
+    func shouldOpenOnStatusClick(isVisible: Bool, at uptime: TimeInterval) -> Bool {
+        guard !isVisible else { return false }
+        return uptime >= suppressedReopenUntilUptime
+    }
+}
+
 @MainActor
 final class MenuBarDropdownPanel: NSPanel {
     var onCancel: (() -> Void)?
@@ -122,9 +140,14 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
     private var appDeactivateObserver: NSObjectProtocol?
     private var isRepositioningPanel = false
     private var lastAppliedPanelSize: NSSize?
+    private var toggleGate = MenuBarToggleGate()
 
     var isVisible: Bool {
         panel?.isVisible == true
+    }
+
+    var currentPanelFrame: NSRect? {
+        panel?.frame
     }
 
     init(model: AppModel, mainWindowPresenter: MainWindowPresenter) {
@@ -330,11 +353,16 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
     // MARK: - Presentation
 
     @objc private func handleStatusButtonClick(_ sender: NSStatusBarButton) {
+        let now = ProcessInfo.processInfo.systemUptime
         if isVisible {
+            toggleGate.suppressReopen(at: now)
             dismiss()
-        } else {
-            present(relativeTo: sender)
+            return
         }
+        guard toggleGate.shouldOpenOnStatusClick(isVisible: false, at: now) else {
+            return
+        }
+        present(relativeTo: sender)
     }
 
     func present(relativeTo button: NSStatusBarButton) {
@@ -360,6 +388,7 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
                 self?.dismiss()
             })
             .environmentObject(model)
+            .fixedSize(horizontal: false, vertical: true)
             .preferredColorScheme(.dark)
         )
         let hosting = NSHostingController(rootView: rootView)
@@ -368,7 +397,7 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
         hosting.sizingOptions = []
         configureClearRoundedHostView(hosting.view)
 
-        let maxAllowedHeight = max(240, visibleFrame.height - MenuBarPanelPlacement.defaultEdgeMargin * 2 - MenuBarPanelPlacement.defaultTopGap)
+        let maxAllowedHeight = max(240, visibleFrame.height - MenuBarPanelPlacement.defaultEdgeMargin - MenuBarPanelPlacement.defaultTopGap)
         let measured = hosting.sizeThatFits(
             in: CGSize(width: Self.panelWidth, height: maxAllowedHeight)
         )
@@ -532,33 +561,51 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
         }
 
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown]
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, !self.hasAttachedModalOrSheet else { return }
+                guard let self, self.isVisible, !self.hasAttachedModalOrSheet else { return }
+                let clickPoint = NSEvent.mouseLocation
+                if let panelFrame = self.panel?.frame, panelFrame.contains(clickPoint) {
+                    return
+                }
+                if self.isPointInStatusButton(clickPoint) {
+                    self.toggleGate.suppressReopen(at: ProcessInfo.processInfo.systemUptime)
+                }
                 self.dismiss()
             }
         }
 
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown]
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] event in
-            guard let self, let panel = self.panel else { return event }
+            guard let self, self.isVisible, let panel = self.panel else { return event }
             if self.hasAttachedModalOrSheet {
                 return event
             }
             if let eventWindow = event.window {
                 if eventWindow === panel
                     || eventWindow.sheetParent === panel
-                    || eventWindow === self.statusItem?.button?.window
                     || eventWindow.level == .popUpMenu
                 {
+                    return event
+                }
+                if eventWindow === self.statusItem?.button?.window {
+                    // Let handleStatusButtonClick cleanly toggle closed.
                     return event
                 }
             }
             self.dismiss()
             return event
         }
+    }
+
+    private func isPointInStatusButton(_ screenPoint: NSPoint) -> Bool {
+        guard let button = statusItem?.button,
+              let buttonFrame = statusButtonScreenFrame(button) else {
+            return false
+        }
+        return buttonFrame.insetBy(dx: -4, dy: -4).contains(screenPoint)
     }
 
     private func removeObservers() {
@@ -624,12 +671,15 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
     // MARK: - NSWindowDelegate
 
     func windowDidResignKey(_ notification: Notification) {
-        guard !hasAttachedModalOrSheet else { return }
+        guard isVisible, !hasAttachedModalOrSheet else { return }
         // Keep the panel open while a native SwiftUI context menu is tracking.
         let hasActiveContextMenu = NSApp.windows.contains {
             $0.isVisible && $0.level == .popUpMenu
         }
         guard !hasActiveContextMenu else { return }
+        if isPointInStatusButton(NSEvent.mouseLocation) {
+            toggleGate.suppressReopen(at: ProcessInfo.processInfo.systemUptime)
+        }
         dismiss()
     }
 }
