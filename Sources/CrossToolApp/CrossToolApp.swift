@@ -16,6 +16,7 @@ enum CrossToolApp {
 
 enum MenuBarStatusBadge: Equatable {
     case sharing
+    case recording
 }
 
 enum MenuBarStatusState: Equatable {
@@ -38,16 +39,11 @@ enum MenuBarStatusState: Equatable {
     }
 
     var usesCustomPaneGlyph: Bool {
-        self != .recording
+        true
     }
 
     func systemImageName(recordingPulseIsFilled: Bool) -> String {
-        switch self {
-        case .idle, .sharing:
-            "onepane.menubar.pane"
-        case .recording:
-            recordingPulseIsFilled ? "record.circle.fill" : "record.circle"
-        }
+        "onepane.menubar.pane"
     }
 
     var badge: MenuBarStatusBadge? {
@@ -57,7 +53,7 @@ enum MenuBarStatusState: Equatable {
         case .sharing:
             .sharing
         case .recording:
-            nil
+            .recording
         }
     }
 
@@ -76,33 +72,6 @@ enum MenuBarStatusState: Equatable {
 enum MenuBarStatusIconRenderer {
     /// Signature 一镜 (OnePane) "方镜斜光" 18pt monochrome template icon for the macOS menu bar.
     static let paneTemplateImage: NSImage = makePaneTemplateImage()
-    static let recordingFilledImage: NSImage = makeRecordingImage(filled: true)
-    static let recordingHollowImage: NSImage = makeRecordingImage(filled: false)
-
-    static func recordingImage(filled: Bool) -> NSImage {
-        filled ? recordingFilledImage : recordingHollowImage
-    }
-
-    private static func makeRecordingImage(filled: Bool) -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let red = NSColor(calibratedRed: 0.96, green: 0.26, blue: 0.23, alpha: 1.0)
-        let image = NSImage(size: size, flipped: false) { _ in
-            let ringRect = NSRect(x: 2.2, y: 2.2, width: 13.6, height: 13.6)
-            let ringPath = NSBezierPath(ovalIn: ringRect)
-            ringPath.lineWidth = 1.55
-            (filled ? red : red.withAlphaComponent(0.55)).setStroke()
-            ringPath.stroke()
-
-            let dotRect = NSRect(x: 5.3, y: 5.3, width: 7.4, height: 7.4)
-            let dotPath = NSBezierPath(ovalIn: dotRect)
-            (filled ? red : red.withAlphaComponent(0.26)).setFill()
-            dotPath.fill()
-
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }
 
     private static func makePaneTemplateImage() -> NSImage {
         let size = NSSize(width: 18, height: 18)

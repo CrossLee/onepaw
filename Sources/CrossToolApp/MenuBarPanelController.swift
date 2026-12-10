@@ -231,21 +231,34 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
         guard let button = statusItem?.button else { return }
         let state = currentStatusState
 
-        if state.usesCustomPaneGlyph {
-            let image = MenuBarStatusIconRenderer.paneTemplateImage
-            image.isTemplate = true
+        let image = MenuBarStatusIconRenderer.paneTemplateImage
+        image.isTemplate = true
+        if button.image !== image {
             button.image = image
-        } else {
-            button.image = MenuBarStatusIconRenderer.recordingImage(
-                filled: recordingPulseIsFilled
-            )
         }
 
         button.toolTip = state.accessibilityLabel
         button.setAccessibilityLabel(state.accessibilityLabel)
 
         if let badge = sharingBadgeView {
-            badge.isHidden = state.badge != .sharing
+            switch state.badge {
+            case .sharing:
+                badge.isHidden = false
+                badge.layer?.backgroundColor = NSColor.systemGreen.cgColor
+                badge.alphaValue = 1.0
+            case .recording:
+                badge.isHidden = false
+                badge.layer?.backgroundColor = NSColor(
+                    calibratedRed: 0.96,
+                    green: 0.26,
+                    blue: 0.23,
+                    alpha: 1.0
+                ).cgColor
+                badge.alphaValue = recordingPulseIsFilled ? 1.0 : 0.15
+            case nil:
+                badge.isHidden = true
+                badge.alphaValue = 1.0
+            }
         }
 
         updateRecordingPulseIfNeeded(for: state)

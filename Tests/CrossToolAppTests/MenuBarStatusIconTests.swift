@@ -4,22 +4,17 @@ import Testing
 
 @Suite("Menu bar status icon")
 struct MenuBarStatusIconTests {
-    @Test("Recording replaces the OnePane pane glyph with a low-frequency recording pulse")
-    func recordingUsesDistinctPulseFrames() {
+    @Test("All menu bar states keep the OnePane pane glyph unchanged")
+    func allStatesKeepPaneGlyph() {
         #expect(MenuBarStatusState.idle.usesCustomPaneGlyph)
         #expect(MenuBarStatusState.sharing.usesCustomPaneGlyph)
-        #expect(!MenuBarStatusState.recording.usesCustomPaneGlyph)
+        #expect(MenuBarStatusState.recording.usesCustomPaneGlyph)
 
         #expect(MenuBarStatusState.idle.systemImageName == "onepane.menubar.pane")
         #expect(MenuBarStatusState.sharing.systemImageName == "onepane.menubar.pane")
-        #expect(MenuBarStatusState.recording.systemImageName == "record.circle.fill")
+        #expect(MenuBarStatusState.recording.systemImageName == "onepane.menubar.pane")
         #expect(
             MenuBarStatusState.recording.systemImageName(
-                recordingPulseIsFilled: false
-            ) == "record.circle"
-        )
-        #expect(
-            MenuBarStatusState.idle.systemImageName(
                 recordingPulseIsFilled: false
             ) == "onepane.menubar.pane"
         )
@@ -33,22 +28,11 @@ struct MenuBarStatusIconTests {
         #expect(!image.representations.isEmpty)
     }
 
-    @Test("Recording menu bar icon renders two non-template 18pt red pulse frames")
-    func recordingPulseImagesAreColorNonTemplate() {
-        let filled = MenuBarStatusIconRenderer.recordingImage(filled: true)
-        let hollow = MenuBarStatusIconRenderer.recordingImage(filled: false)
-        #expect(!filled.isTemplate)
-        #expect(!hollow.isTemplate)
-        #expect(filled.size == NSSize(width: 18, height: 18))
-        #expect(hollow.size == NSSize(width: 18, height: 18))
-        #expect(filled !== hollow)
-    }
-
-    @Test("Only sharing needs a badge because recording owns the main glyph")
+    @Test("Top-right badge turns green while sharing, blinking red while recording, and hides when idle")
     func statusBadges() {
         #expect(MenuBarStatusState.idle.badge == nil)
         #expect(MenuBarStatusState.sharing.badge == .sharing)
-        #expect(MenuBarStatusState.recording.badge == nil)
+        #expect(MenuBarStatusState.recording.badge == .recording)
     }
 
     @Test("Recording takes precedence over sharing")
